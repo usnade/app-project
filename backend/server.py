@@ -1,72 +1,417 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import io
+import json
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
+from typing import Optional, List
 from datetime import datetime, timezone
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.enums import TA_LEFT, TA_CENTER
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    PageBreak, Image as RLImage, KeepTogether
+)
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from pypdf import PdfReader, PdfWriter
+from PIL import Image as PILImage
 
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
-
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
+app = FastAPI(title="Technical Submittal Generator")
 api_router = APIRouter(prefix="/api")
 
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+# -----------------------------
+# Helpers
+# -----------------------------
 
-# Add your routes to the router instead of directly to app
+PAGE_W, PAGE_H = A4
+HEADER_HEIGHT = 28 * mm
+FOOTER_HEIGHT = 12 * mm
+CONTENT_LEFT = 18 * mm
+CONTENT_RIGHT = 18 * mm
+CONTENT_TOP_MARGIN = HEADER_HEIGHT + 6 * mm
+CONTENT_BOTTOM_MARGIN = FOOTER_HEIGHT + 6 * mm
+
+ACCENT = colors.HexColor("#0284C7")
+SLATE_900 = colors.HexColor("#0F172A")
+SLATE_700 = colors.HexColor("#334155")
+SLATE_500 = colors.HexColor("#64748B")
+SLATE_200 = colors.HexColor("#E2E8F0")
+SLATE_50 = colors.HexColor("#F8FAFC")
+
+
+def _safe_image_bytes(raw: bytes) -> Optional[bytes]:
+    """Normalize an uploaded logo image to PNG bytes."""
+    try:
+        img = PILImage.open(io.BytesIO(raw))
+        if img.mode not in ("RGB", "RGBA"):
+            img = img.convert("RGBA")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception as e:
+        logger.warning(f"Logo normalize failed: {e}")
+        return None
+
+
+def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[bytes], logo_right_bytes: Optional[bytes], page_num: int, total_pages: Optional[int] = None):
+    """Draw header (with logos + meta) and footer on the current page of the canvas."""
+    # Top header band
+    c.setFillColor(colors.white)
+    c.rect(0, PAGE_H - HEADER_HEIGHT, PAGE_W, HEADER_HEIGHT, fill=1, stroke=0)
+    # Header bottom border
+    c.setStrokeColor(SLATE_200)
+    c.setLineWidth(0.6)
+    c.line(0, PAGE_H - HEADER_HEIGHT, PAGE_W, PAGE_H - HEADER_HEIGHT)
+
+    logo_box_h = 18 * mm
+    logo_box_w = 40 * mm
+    y_logo = PAGE_H - HEADER_HEIGHT + (HEADER_HEIGHT - logo_box_h) / 2
+
+    # Left logo
+    if logo_left_bytes:
+        try:
+            from reportlab.lib.utils import ImageReader
+            img = ImageReader(io.BytesIO(logo_left_bytes))
+            iw, ih = img.getSize()
+            ratio = min(logo_box_w / iw, logo_box_h / ih)
+            dw, dh = iw * ratio, ih * ratio
+            c.drawImage(img, 10 * mm, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
+        except Exception as e:
+            logger.warning(f"left logo draw failed: {e}")
+
+    # Right logo
+    if logo_right_bytes:
+        try:
+            from reportlab.lib.utils import ImageReader
+            img = ImageReader(io.BytesIO(logo_right_bytes))
+            iw, ih = img.getSize()
+            ratio = min(logo_box_w / iw, logo_box_h / ih)
+            dw, dh = iw * ratio, ih * ratio
+            c.drawImage(img, PAGE_W - 10 * mm - dw, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
+        except Exception as e:
+            logger.warning(f"right logo draw failed: {e}")
+
+    # Center title
+    c.setFillColor(SLATE_900)
+    c.setFont("Helvetica-Bold", 9)
+    title = (meta.get("submittal_title") or "Technical Submittal").upper()
+    c.drawCentredString(PAGE_W / 2, PAGE_H - HEADER_HEIGHT / 2 + 1 * mm, title[:80])
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica", 7)
+    proj = " | ".join(filter(None, [
+        meta.get("project_name"),
+        meta.get("ref_number"),
+        f"Rev {meta['revision']}" if meta.get("revision") else None,
+    ]))
+    c.drawCentredString(PAGE_W / 2, PAGE_H - HEADER_HEIGHT / 2 - 3 * mm, proj[:120])
+
+    # Footer
+    c.setStrokeColor(SLATE_200)
+    c.line(0, FOOTER_HEIGHT, PAGE_W, FOOTER_HEIGHT)
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica", 7)
+    footer_left = meta.get("ref_number") or "Technical Submittal"
+    c.drawString(10 * mm, FOOTER_HEIGHT / 2 - 2, footer_left[:100])
+    page_str = f"Page {page_num}" + (f" of {total_pages}" if total_pages else "")
+    c.drawRightString(PAGE_W - 10 * mm, FOOTER_HEIGHT / 2 - 2, page_str)
+    date_str = meta.get("date") or datetime.now(timezone.utc).strftime("%d %b %Y")
+    c.drawCentredString(PAGE_W / 2, FOOTER_HEIGHT / 2 - 2, date_str)
+
+
+def build_section_cover(section_no: int, section_title: str) -> bytes:
+    """Single-page section cover sheet."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    # vertical accent bar on left
+    c.setFillColor(ACCENT)
+    c.rect(0, 0, 8 * mm, PAGE_H, fill=1, stroke=0)
+    # Section number tag
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(28 * mm, PAGE_H / 2 + 30 * mm, f"SECTION {section_no:02d}")
+    # Title
+    c.setFillColor(SLATE_900)
+    c.setFont("Helvetica-Bold", 36)
+    c.drawString(28 * mm, PAGE_H / 2 + 10 * mm, section_title)
+    # underline
+    c.setStrokeColor(SLATE_900)
+    c.setLineWidth(2)
+    c.line(28 * mm, PAGE_H / 2 + 4 * mm, 100 * mm, PAGE_H / 2 + 4 * mm)
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica", 10)
+    c.drawString(28 * mm, PAGE_H / 2 - 4 * mm, "Refer to subsequent pages for content.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def build_text_section(section_no: int, section_title: str, body_text: str, comment_rows: Optional[List[dict]] = None) -> bytes:
+    """Build a text-based section page (cover + body) using Platypus."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=CONTENT_LEFT, rightMargin=CONTENT_RIGHT,
+        topMargin=CONTENT_TOP_MARGIN, bottomMargin=CONTENT_BOTTOM_MARGIN,
+    )
+    styles = getSampleStyleSheet()
+    h_style = ParagraphStyle(
+        "h_section", parent=styles["Heading1"], fontName="Helvetica-Bold",
+        fontSize=22, textColor=SLATE_900, spaceAfter=6, leading=26,
+    )
+    tag_style = ParagraphStyle(
+        "tag", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9,
+        textColor=SLATE_500, spaceAfter=2,
+    )
+    body_style = ParagraphStyle(
+        "body", parent=styles["Normal"], fontName="Helvetica", fontSize=10.5,
+        textColor=SLATE_700, leading=15, spaceAfter=10, alignment=TA_LEFT,
+    )
+
+    story = []
+    story.append(Paragraph(f"SECTION {section_no:02d}", tag_style))
+    story.append(Paragraph(section_title, h_style))
+    # divider
+    story.append(Spacer(1, 4))
+    safe_body = (body_text or "").replace("\r\n", "\n").replace("\n", "<br/>")
+    if not safe_body.strip():
+        safe_body = "<i>No content provided.</i>"
+    story.append(Paragraph(safe_body, body_style))
+
+    if comment_rows is not None:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph("Comment Tracker", ParagraphStyle(
+            "h2", parent=styles["Heading2"], fontName="Helvetica-Bold",
+            fontSize=13, textColor=SLATE_900, spaceAfter=6,
+        )))
+        data = [["#", "Comment", "Response", "Status"]]
+        if not comment_rows:
+            data.append(["-", "No comments logged.", "-", "-"])
+        else:
+            for i, row in enumerate(comment_rows, start=1):
+                data.append([
+                    str(row.get("number") or i),
+                    Paragraph(str(row.get("comment") or ""), body_style),
+                    Paragraph(str(row.get("response") or ""), body_style),
+                    str(row.get("status") or ""),
+                ])
+        col_widths = [12 * mm, 75 * mm, 65 * mm, 22 * mm]
+        tbl = Table(data, colWidths=col_widths, repeatRows=1)
+        tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("GRID", (0, 0), (-1, -1), 0.4, SLATE_200),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_50]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(tbl)
+
+    doc.build(story)
+    return buf.getvalue()
+
+
+def overlay_header_footer(input_pdf_bytes: bytes, meta: dict, logo_left: Optional[bytes], logo_right: Optional[bytes]) -> bytes:
+    """Overlay a header+footer on EVERY page of the input PDF."""
+    reader = PdfReader(io.BytesIO(input_pdf_bytes))
+    total = len(reader.pages)
+    writer = PdfWriter()
+
+    # Build a single-page overlay template per page index
+    for i, page in enumerate(reader.pages, start=1):
+        overlay_buf = io.BytesIO()
+        c = canvas.Canvas(overlay_buf, pagesize=A4)
+        _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total)
+        c.showPage()
+        c.save()
+        overlay_reader = PdfReader(io.BytesIO(overlay_buf.getvalue()))
+        overlay_page = overlay_reader.pages[0]
+        # The original page may not be A4; we still merge overlay positioned to A4 size
+        page.merge_page(overlay_page)
+        writer.add_page(page)
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def merge_pdfs(parts: List[bytes]) -> bytes:
+    writer = PdfWriter()
+    for part in parts:
+        if not part:
+            continue
+        try:
+            r = PdfReader(io.BytesIO(part))
+            for p in r.pages:
+                writer.add_page(p)
+        except Exception as e:
+            logger.warning(f"Skipping unreadable PDF chunk: {e}")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+# -----------------------------
+# Endpoints
+# -----------------------------
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"status": "ok", "service": "Technical Submittal Generator"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.get("/health")
+async def health():
+    return {"status": "healthy", "ts": datetime.now(timezone.utc).isoformat()}
 
-# Include the router in the main app
+
+@api_router.post("/generate-submittal")
+async def generate_submittal(
+    payload: str = Form(...),
+    logo_left: Optional[UploadFile] = File(None),
+    logo_right: Optional[UploadFile] = File(None),
+    consultant_cover: Optional[UploadFile] = File(None),
+    wwg_cover: Optional[UploadFile] = File(None),
+    compliance_pdf: Optional[UploadFile] = File(None),
+    ifc_pdf: Optional[UploadFile] = File(None),
+    datasheets_pdf: Optional[UploadFile] = File(None),
+    drawings_pdf: Optional[UploadFile] = File(None),
+    certifications_pdf: Optional[UploadFile] = File(None),
+):
+    try:
+        data = json.loads(payload)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON in payload field")
+
+    meta = {
+        "project_name": data.get("project_name") or "",
+        "ref_number": data.get("ref_number") or "",
+        "submittal_title": data.get("submittal_title") or "Technical Submittal",
+        "revision": data.get("revision") or "",
+        "date": data.get("date") or datetime.now(timezone.utc).strftime("%d %b %Y"),
+    }
+
+    # Read uploaded files (all optional but encouraged)
+    async def _read(uf: Optional[UploadFile]) -> Optional[bytes]:
+        if uf is None:
+            return None
+        return await uf.read()
+
+    ll_raw = await _read(logo_left)
+    lr_raw = await _read(logo_right)
+    consultant_bytes = await _read(consultant_cover)
+    wwg_bytes = await _read(wwg_cover)
+    compliance_bytes = await _read(compliance_pdf)
+    ifc_bytes = await _read(ifc_pdf)
+    datasheets_bytes = await _read(datasheets_pdf)
+    drawings_bytes = await _read(drawings_pdf)
+    certs_bytes = await _read(certifications_pdf)
+
+    logo_left_norm = _safe_image_bytes(ll_raw) if ll_raw else None
+    logo_right_norm = _safe_image_bytes(lr_raw) if lr_raw else None
+
+    sections = data.get("sections") or {}
+    s1_text = (sections.get("s1_introduction") or {}).get("text", "")
+    s2 = sections.get("s2_comment_tracker") or {}
+    s2_text = s2.get("text", "")
+    s2_rows = s2.get("rows") or []
+    s3_text = (sections.get("s3_specification_review") or {}).get("text", "")
+    s4_text = (sections.get("s4_deviations") or {}).get("text", "")
+    s5_text = (sections.get("s5_ifc_layout") or {}).get("text", "")
+    s6_text = (sections.get("s6_datasheet") or {}).get("text", "")
+    s7_text = (sections.get("s7_drawing") or {}).get("text", "")
+    s8_text = (sections.get("s8_certifications") or {}).get("text", "")
+
+    # Assemble pieces in order (raw, no headers yet)
+    parts: List[bytes] = []
+
+    if consultant_bytes:
+        parts.append(consultant_bytes)
+    if wwg_bytes:
+        parts.append(wwg_bytes)
+
+    # Section 1 — Introduction
+    parts.append(build_section_cover(1, "Introduction"))
+    parts.append(build_text_section(1, "Introduction", s1_text))
+
+    # Section 2 — Comment Tracker
+    parts.append(build_section_cover(2, "Comment Tracker"))
+    parts.append(build_text_section(2, "Comment Tracker", s2_text, comment_rows=s2_rows))
+
+    # Section 3 — Specification Review
+    parts.append(build_section_cover(3, "Specification Review"))
+    if s3_text:
+        parts.append(build_text_section(3, "Specification Review – Summary", s3_text))
+    if compliance_bytes:
+        parts.append(compliance_bytes)
+
+    # Section 4 — Deviations Summary
+    parts.append(build_section_cover(4, "Deviations Summary"))
+    parts.append(build_text_section(4, "Deviations Summary", s4_text))
+
+    # Section 5 — IFC Layout
+    parts.append(build_section_cover(5, "IFC Layout"))
+    if s5_text:
+        parts.append(build_text_section(5, "IFC Layout – Design Information", s5_text))
+    if ifc_bytes:
+        parts.append(ifc_bytes)
+
+    # Section 6 — Data Sheet
+    parts.append(build_section_cover(6, "Data Sheet"))
+    if s6_text:
+        parts.append(build_text_section(6, "Data Sheet – Notes", s6_text))
+    if datasheets_bytes:
+        parts.append(datasheets_bytes)
+
+    # Section 7 — Drawing
+    parts.append(build_section_cover(7, "Drawing"))
+    if s7_text:
+        parts.append(build_text_section(7, "Drawing – Notes", s7_text))
+    if drawings_bytes:
+        parts.append(drawings_bytes)
+
+    # Section 8 — Certifications
+    parts.append(build_section_cover(8, "Certifications"))
+    if s8_text:
+        parts.append(build_text_section(8, "Certifications – Notes", s8_text))
+    if certs_bytes:
+        parts.append(certs_bytes)
+
+    merged = merge_pdfs(parts)
+    final_pdf = overlay_header_footer(merged, meta, logo_left_norm, logo_right_norm)
+
+    filename_base = (meta["ref_number"] or meta["submittal_title"] or "Technical-Submittal").strip()
+    filename_safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "-" for ch in filename_base)[:80] or "Technical-Submittal"
+    filename = f"{filename_safe}.pdf"
+
+    return StreamingResponse(
+        io.BytesIO(final_pdf),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -76,14 +421,3 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
