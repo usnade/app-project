@@ -1,0 +1,89 @@
+{
+  "project_name": "Automated Technical Submittal Generator",
+  "theme": "light",
+  "archetype": "4 - Swiss & High-Contrast",
+  "design_philosophy": "A clean, professional, document-grade engineering tool. It mimics the precision and rigor of an MEP/construction submittal document. Generous whitespace, strict typography, clear visual hierarchy, and a 'control room' split layout. Zero AI-slop or playful gradients.",
+  "typography": {
+    "primary_heading_font": "Chivo",
+    "body_font": "IBM Plex Sans",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-black tracking-tighter text-slate-950",
+      "h2": "text-2xl sm:text-3xl font-bold tracking-tight text-slate-900",
+      "h3": "text-xl font-semibold tracking-tight text-slate-800",
+      "body": "text-base font-normal leading-relaxed text-slate-700",
+      "label": "text-xs font-semibold uppercase tracking-[0.15em] text-slate-500",
+      "small": "text-sm text-slate-500"
+    },
+    "instruction": "Do not use Inter or generic sans for headings. Use Chivo for all headers to bring an industrial, robust weight. Use IBM Plex Sans for body to give a precise, technical feel."
+  },
+  "colors": {
+    "background": "#F8FAFC",
+    "surface": "#FFFFFF",
+    "primary": "#0F172A",
+    "primary_hover": "#1E293B",
+    "accent": "#0284C7",
+    "accent_hover": "#0369A1",
+    "border": "#E2E8F0",
+    "text_main": "#020617",
+    "text_muted": "#64748B",
+    "danger": "#DC2626",
+    "success": "#16A34A"
+  },
+  "layout_and_spacing": {
+    "grid_strategy": "Control Room / Dense Layout",
+    "structure": "Split-pane layout. Left side: Fixed vertical stepper/navigation (30% width, max-w-sm). Right side: Scrollable form area (70% width).",
+    "spacing_scale": "Use generous padding. p-8 or p-12 inside form containers. gap-6 or gap-8 between form fields.",
+    "container_styling": "Use Grid Borders style. Surfaces should be flat with crisp 1px borders (border-slate-200), zero or very subtle shadow-sm. No heavy soft shadows. Max radius: rounded-md."
+  },
+  "components_strategy": {
+    "buttons": "Sharp or slightly rounded (rounded-md). High contrast. Primary buttons solid slate-900 with white text. Secondary buttons outlined with slate-300.",
+    "inputs_and_forms": "Shadcn UI forms. Sharp borders. Focus state must be a sharp 2px ring of accent color (ring-sky-600) with ring-offset-1.",
+    "file_upload_zone": "Rectangular, 2px border-dashed border-slate-300, bg-slate-50. On drag over, bg-sky-50 border-sky-500. Must include file-name and page-count feedback badges.",
+    "comment_tracker_table": "Shadcn Table. Crisp 1px borders. Use alternating row colors (bg-slate-50 for even rows) for readability. Dense padding (p-2 or p-3).",
+    "stepper": "Vertical list of steps. Active step gets border-l-4 border-slate-900, bg-slate-100, text-slate-900 font-bold. Inactive steps border-l-4 border-transparent text-slate-500.",
+    "cards": "Avoid standard floating cards. Use border-collapse adjacent sections or flat panels with 1px border. Technical 'blueprint' feel."
+  },
+  "icons_and_media": {
+    "icon_library": "@phosphor-icons/react",
+    "icon_style": "Duotone or Regular weight. Use icons for step indicators (e.g., FileText, Upload, CheckCircle, Warning).",
+    "images": [
+      {
+        "url": "https://images.unsplash.com/photo-1744148621897-5fb0b6323543?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTJ8MHwxfHNlYXJjaHwxfHxtaW5pbWFsaXN0JTIwYXJjaGl0ZWN0dXJlJTIwZ3JleXxlbnwwfHx8fDE3NzgxNjAxMzV8MA&ixlib=rb-4.1.0&q=85",
+        "category": "empty_state_or_login_background",
+        "description": "Abstract minimalist architecture. Can be used as a subtle sidebar background texture if heavily washed out (opacity-20)."
+      },
+      {
+        "url": "https://images.pexels.com/photos/9800323/pexels-photo-9800323.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "category": "hero_placeholder",
+        "description": "Low angle modern concrete building. Good for any cover page placeholder before logos are uploaded."
+      }
+    ],
+    "empty_states": "Use high-quality Phosphor icons (size 48) combined with strict typography (H3 + small text) rather than generic illustrations."
+  },
+  "motion_and_interaction": {
+    "transitions": "Fast, precise, minimal. transition-all duration-150 ease-out.",
+    "hover_states": "Buttons and links must explicitly shift background and text color. E.g., hover:bg-slate-800 hover:text-white.",
+    "feedback": "Use Sonner for toast notifications on successful file uploads or errors. Bottom-right placement."
+  },
+  "testing_attributes": {
+    "requirement": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, role-based format.",
+    "examples": [
+      "data-testid='stepper-nav-button'",
+      "data-testid='upload-logo-header'",
+      "data-testid='comment-tracker-add-row'",
+      "data-testid='generate-pdf-submit-button'"
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Install `@phosphor-icons/react` for technical dashboard icons.",
+    "Load `Chivo` and `IBM Plex Sans` via Google Fonts in index.html or layout wrapper.",
+    "Create a primary Layout component featuring a left vertical stepper navigation and a right main content area.",
+    "Implement the stepper with 10 steps: 1. Setup & Logos, 2. Cover Sheets, 3. Section 1 (Intro), 4. Section 2 (Comment Tracker), 5. Section 3 (Specs), 6. Section 4 (Deviations), 7. Section 5 (IFC Layout), 8. Section 6 (Data Sheet), 9. Section 7 & 8 (Drawings & Certs), 10. Final Review & Generate.",
+    "For the Setup & Logos step, provide inputs for Project Name, Ref Number, Submittal Title, Revision, Date, and 2 logo upload zones (Top-Left, Top-Right).",
+    "For Section 2 (Comment Tracker), implement a dynamic table where users can add rows (#, Comment, Response, Status).",
+    "For file upload zones, ensure they accept PDFs (and images for logos) and show the uploaded file name. Since there is no backend persistence, store files in browser memory (File object in state) for the session.",
+    "On the Final Review step, show a completeness checklist (e.g., 'Section 1 text added', 'Consultant Cover uploaded').",
+    "The 'Generate PDF' button should trigger a function to compile the data. You can mock the actual PDF generation logic (e.g., using jspdf or pdfmake) or just create a printable HTML view that triggers window.print() formatted for A4.",
+    "Ensure the UI strictly uses the slate/blue palette specified. Avoid rounding above `rounded-md`. The interface should look like an engineering tool, not a playful app."
+  ]
+}
