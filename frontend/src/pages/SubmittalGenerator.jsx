@@ -9,10 +9,12 @@ import {
   Loader2,
   CheckCircle2,
   CircleDot,
+  Eye,
 } from "lucide-react";
 import Stepper from "@/components/Stepper";
 import FileDropzone from "@/components/FileDropzone";
 import CommentTrackerTable from "@/components/CommentTrackerTable";
+import PreviewPane from "@/components/PreviewPane";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -122,6 +124,7 @@ export default function SubmittalGenerator() {
   const [state, setState] = useState(initialState);
   const [current, setCurrent] = useState(0);
   const [generating, setGenerating] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const setMeta = (k, v) =>
     setState((s) => ({ ...s, meta: { ...s.meta, [k]: v } }));
@@ -582,7 +585,7 @@ export default function SubmittalGenerator() {
               </div>
             </div>
           </div>
-          <div className="hidden md:flex items-center gap-6 text-xs text-slate-500">
+          <div className="hidden md:flex items-center gap-4 text-xs text-slate-500">
             <div>
               <span className="font-semibold text-slate-700">
                 {completedCount}
@@ -590,7 +593,24 @@ export default function SubmittalGenerator() {
               / {STEPS.length - 1} steps ready
             </div>
             <div className="font-mono">A4 · 210 × 297 mm</div>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              data-testid="open-preview-pane"
+              className="inline-flex items-center gap-2 px-3 py-2 border border-slate-300 rounded-md hover:bg-slate-100 text-slate-700 font-semibold text-xs uppercase tracking-[0.12em] transition-colors"
+            >
+              <Eye className="h-4 w-4" />
+              Live Preview
+            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(true)}
+            data-testid="open-preview-pane-mobile"
+            className="md:hidden inline-flex items-center gap-2 px-3 py-2 border border-slate-300 rounded-md hover:bg-slate-100 text-slate-700 font-semibold text-xs uppercase tracking-[0.12em]"
+          >
+            <Eye className="h-4 w-4" />
+          </button>
         </div>
       </header>
 
@@ -645,6 +665,11 @@ export default function SubmittalGenerator() {
           </div>
         </main>
       </div>
+      <PreviewPane
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        state={state}
+      />
     </div>
   );
 }

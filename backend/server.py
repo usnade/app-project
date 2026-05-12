@@ -69,19 +69,26 @@ def _safe_image_bytes(raw: bytes) -> Optional[bytes]:
         return None
 
 
-def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[bytes], logo_right_bytes: Optional[bytes], page_num: int, total_pages: Optional[int] = None):
-    """Draw header (with logos + meta) and footer on the current page of the canvas."""
+def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[bytes], logo_right_bytes: Optional[bytes], page_num: int, total_pages: Optional[int] = None, page_w: float = PAGE_W, page_h: float = PAGE_H):
+    """Draw header (with logos + meta) and footer scaled to the given page size."""
+    # Scale fixed dimensions modestly for non-A4 pages so header/footer remain proportional
+    scale = min(page_w / PAGE_W, page_h / PAGE_H)
+    # clamp scale so very small pages keep readable header, very large stay reasonable
+    scale = max(0.7, min(scale, 1.6))
+    header_h = HEADER_HEIGHT * scale
+    footer_h = FOOTER_HEIGHT * scale
+    margin_x = 10 * mm * scale
+    logo_box_h = 18 * mm * scale
+    logo_box_w = 40 * mm * scale
+
     # Top header band
     c.setFillColor(colors.white)
-    c.rect(0, PAGE_H - HEADER_HEIGHT, PAGE_W, HEADER_HEIGHT, fill=1, stroke=0)
-    # Header bottom border
+    c.rect(0, page_h - header_h, page_w, header_h, fill=1, stroke=0)
     c.setStrokeColor(SLATE_200)
     c.setLineWidth(0.6)
-    c.line(0, PAGE_H - HEADER_HEIGHT, PAGE_W, PAGE_H - HEADER_HEIGHT)
+    c.line(0, page_h - header_h, page_w, page_h - header_h)
 
-    logo_box_h = 18 * mm
-    logo_box_w = 40 * mm
-    y_logo = PAGE_H - HEADER_HEIGHT + (HEADER_HEIGHT - logo_box_h) / 2
+    y_logo = page_h - header_h + (header_h - logo_box_h) / 2
 
     # Left logo
     if logo_left_bytes:
@@ -91,7 +98,7 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
             iw, ih = img.getSize()
             ratio = min(logo_box_w / iw, logo_box_h / ih)
             dw, dh = iw * ratio, ih * ratio
-            c.drawImage(img, 10 * mm, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
+            c.drawImage(img, margin_x, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
         except Exception as e:
             logger.warning(f"left logo draw failed: {e}")
 
@@ -103,35 +110,35 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
             iw, ih = img.getSize()
             ratio = min(logo_box_w / iw, logo_box_h / ih)
             dw, dh = iw * ratio, ih * ratio
-            c.drawImage(img, PAGE_W - 10 * mm - dw, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
+            c.drawImage(img, page_w - margin_x - dw, y_logo + (logo_box_h - dh) / 2, width=dw, height=dh, mask='auto')
         except Exception as e:
             logger.warning(f"right logo draw failed: {e}")
 
     # Center title
     c.setFillColor(SLATE_900)
-    c.setFont("Helvetica-Bold", 9)
+    c.setFont("Helvetica-Bold", 9 * scale)
     title = (meta.get("submittal_title") or "Technical Submittal").upper()
-    c.drawCentredString(PAGE_W / 2, PAGE_H - HEADER_HEIGHT / 2 + 1 * mm, title[:80])
+    c.drawCentredString(page_w / 2, page_h - header_h / 2 + 1 * mm * scale, title[:80])
     c.setFillColor(SLATE_500)
-    c.setFont("Helvetica", 7)
+    c.setFont("Helvetica", 7 * scale)
     proj = " | ".join(filter(None, [
         meta.get("project_name"),
         meta.get("ref_number"),
         f"Rev {meta['revision']}" if meta.get("revision") else None,
     ]))
-    c.drawCentredString(PAGE_W / 2, PAGE_H - HEADER_HEIGHT / 2 - 3 * mm, proj[:120])
+    c.drawCentredString(page_w / 2, page_h - header_h / 2 - 3 * mm * scale, proj[:120])
 
     # Footer
     c.setStrokeColor(SLATE_200)
-    c.line(0, FOOTER_HEIGHT, PAGE_W, FOOTER_HEIGHT)
+    c.line(0, footer_h, page_w, footer_h)
     c.setFillColor(SLATE_500)
-    c.setFont("Helvetica", 7)
+    c.setFont("Helvetica", 7 * scale)
     footer_left = meta.get("ref_number") or "Technical Submittal"
-    c.drawString(10 * mm, FOOTER_HEIGHT / 2 - 2, footer_left[:100])
+    c.drawString(margin_x, footer_h / 2 - 2, footer_left[:100])
     page_str = f"Page {page_num}" + (f" of {total_pages}" if total_pages else "")
-    c.drawRightString(PAGE_W - 10 * mm, FOOTER_HEIGHT / 2 - 2, page_str)
+    c.drawRightString(page_w - margin_x, footer_h / 2 - 2, page_str)
     date_str = meta.get("date") or datetime.now(timezone.utc).strftime("%d %b %Y")
-    c.drawCentredString(PAGE_W / 2, FOOTER_HEIGHT / 2 - 2, date_str)
+    c.drawCentredString(page_w / 2, footer_h / 2 - 2, date_str)
 
 
 def build_section_cover(section_no: int, section_title: str) -> bytes:
@@ -233,21 +240,25 @@ def build_text_section(section_no: int, section_title: str, body_text: str, comm
 
 
 def overlay_header_footer(input_pdf_bytes: bytes, meta: dict, logo_left: Optional[bytes], logo_right: Optional[bytes]) -> bytes:
-    """Overlay a header+footer on EVERY page of the input PDF."""
+    """Overlay a header+footer on EVERY page of the input PDF, sized to each page's mediabox."""
     reader = PdfReader(io.BytesIO(input_pdf_bytes))
     total = len(reader.pages)
     writer = PdfWriter()
 
-    # Build a single-page overlay template per page index
+    # Build a per-page overlay sized to that page's actual width/height
     for i, page in enumerate(reader.pages, start=1):
+        try:
+            pw = float(page.mediabox.width)
+            ph = float(page.mediabox.height)
+        except Exception:
+            pw, ph = PAGE_W, PAGE_H
         overlay_buf = io.BytesIO()
-        c = canvas.Canvas(overlay_buf, pagesize=A4)
-        _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total)
+        c = canvas.Canvas(overlay_buf, pagesize=(pw, ph))
+        _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total, page_w=pw, page_h=ph)
         c.showPage()
         c.save()
         overlay_reader = PdfReader(io.BytesIO(overlay_buf.getvalue()))
         overlay_page = overlay_reader.pages[0]
-        # The original page may not be A4; we still merge overlay positioned to A4 size
         page.merge_page(overlay_page)
         writer.add_page(page)
 
@@ -353,11 +364,13 @@ async def generate_submittal(
 
     # Section 1 — Introduction
     parts.append(build_section_cover(1, "Introduction"))
-    parts.append(build_text_section(1, "Introduction", s1_text))
+    if s1_text and s1_text.strip():
+        parts.append(build_text_section(1, "Introduction", s1_text))
 
     # Section 2 — Comment Tracker
     parts.append(build_section_cover(2, "Comment Tracker"))
-    parts.append(build_text_section(2, "Comment Tracker", s2_text, comment_rows=s2_rows))
+    if (s2_text and s2_text.strip()) or s2_rows:
+        parts.append(build_text_section(2, "Comment Tracker", s2_text, comment_rows=s2_rows))
 
     # Section 3 — Specification Review
     parts.append(build_section_cover(3, "Specification Review"))
@@ -368,7 +381,8 @@ async def generate_submittal(
 
     # Section 4 — Deviations Summary
     parts.append(build_section_cover(4, "Deviations Summary"))
-    parts.append(build_text_section(4, "Deviations Summary", s4_text))
+    if s4_text and s4_text.strip():
+        parts.append(build_text_section(4, "Deviations Summary", s4_text))
 
     # Section 5 — IFC Layout
     parts.append(build_section_cover(5, "IFC Layout"))
