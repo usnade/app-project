@@ -47,12 +47,42 @@ CONTENT_RIGHT = 18 * mm
 CONTENT_TOP_MARGIN = HEADER_HEIGHT + 6 * mm
 CONTENT_BOTTOM_MARGIN = FOOTER_HEIGHT + 6 * mm
 
-ACCENT = colors.HexColor("#0284C7")
+ACCENT = colors.HexColor("#00B7EF")      # brand cyan accent
+PRIMARY = colors.HexColor("#104B87")     # brand deep blue
+PRIMARY_TINT = colors.HexColor("#E7F4FB") # very light cyan tint for table row alt
 SLATE_900 = colors.HexColor("#0F172A")
 SLATE_700 = colors.HexColor("#334155")
 SLATE_500 = colors.HexColor("#64748B")
 SLATE_200 = colors.HexColor("#E2E8F0")
 SLATE_50 = colors.HexColor("#F8FAFC")
+
+
+def _watercolour_image_bytes(raw: bytes) -> Optional[bytes]:
+    """Convert an uploaded photo to a soft watercolour-style RGB PNG (desaturate +
+    smooth + white wash). Used for the WWG cover background."""
+    try:
+        from PIL import ImageEnhance, ImageFilter
+        img = PILImage.open(io.BytesIO(raw))
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        # 1) Reduce saturation
+        img = ImageEnhance.Color(img).enhance(0.55)
+        # 2) Smooth — multiple passes give a painterly feel
+        img = img.filter(ImageFilter.GaussianBlur(radius=2.2))
+        img = img.filter(ImageFilter.SMOOTH_MORE)
+        # 3) Lift brightness slightly
+        img = ImageEnhance.Brightness(img).enhance(1.10)
+        # 4) Blend with a white wash for a paper-like effect
+        white = PILImage.new("RGB", img.size, (255, 255, 255))
+        img = PILImage.blend(img, white, 0.22)
+        # 5) Soft contrast bump after the wash so highlights breathe
+        img = ImageEnhance.Contrast(img).enhance(1.05)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception as e:
+        logger.warning(f"Watercolour transform failed: {e}")
+        return _safe_image_bytes(raw)
 
 
 def _safe_image_bytes(raw: bytes) -> Optional[bytes]:
@@ -84,9 +114,13 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
     # Top header band
     c.setFillColor(colors.white)
     c.rect(0, page_h - header_h, page_w, header_h, fill=1, stroke=0)
-    c.setStrokeColor(SLATE_200)
-    c.setLineWidth(0.6)
+    # Accent cyan border + slate underline
+    c.setStrokeColor(ACCENT)
+    c.setLineWidth(1.0 * scale)
     c.line(0, page_h - header_h, page_w, page_h - header_h)
+    c.setStrokeColor(SLATE_200)
+    c.setLineWidth(0.4)
+    c.line(0, page_h - header_h - 1.4 * scale, page_w, page_h - header_h - 1.4 * scale)
 
     y_logo = page_h - header_h + (header_h - logo_box_h) / 2
 
@@ -115,7 +149,7 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
             logger.warning(f"right logo draw failed: {e}")
 
     # Center title
-    c.setFillColor(SLATE_900)
+    c.setFillColor(PRIMARY)
     c.setFont("Helvetica-Bold", 9 * scale)
     title = (meta.get("submittal_title") or "Technical Submittal").upper()
     c.drawCentredString(page_w / 2, page_h - header_h / 2 + 1 * mm * scale, title[:80])
@@ -220,13 +254,13 @@ def build_revision_history_page(rows: List[dict]) -> bytes:
             ])
     tbl = Table(data, colWidths=[14 * mm, 22 * mm, 60 * mm, 26 * mm, 26 * mm, 26 * mm], repeatRows=1)
     tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+        ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, 0), 9),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("GRID", (0, 0), (-1, -1), 0.4, SLATE_200),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_50]),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PRIMARY_TINT]),
         ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ("RIGHTPADDING", (0, 0), (-1, -1), 5),
         ("TOPPADDING", (0, 0), (-1, -1), 5),
@@ -261,7 +295,7 @@ def build_toc_page(toc_rows: List[tuple]) -> bytes:
         ])
     tbl = Table(data, colWidths=[18 * mm, 130 * mm, 26 * mm], repeatRows=1)
     tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+        ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, 0), 10),
@@ -291,31 +325,37 @@ def build_section_cover(section_no: int, section_title: str) -> bytes:
     """Single-page section cover sheet."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
-    # vertical accent bar on left
+    # vertical accent bar on left — 2x thicker (16mm), brand cyan accent
+    bar_w = 16 * mm
     c.setFillColor(ACCENT)
-    c.rect(0, 0, 8 * mm, PAGE_H, fill=1, stroke=0)
-    # Section number tag
-    c.setFillColor(SLATE_500)
+    c.rect(0, 0, bar_w, PAGE_H, fill=1, stroke=0)
+    # Section number tag — primary brand blue
+    c.setFillColor(PRIMARY)
     c.setFont("Helvetica-Bold", 11)
-    c.drawString(28 * mm, PAGE_H / 2 + 30 * mm, f"SECTION {section_no:02d}")
+    c.drawString(bar_w + 12 * mm, PAGE_H / 2 + 30 * mm, f"SECTION {section_no:02d}")
     # Title
     c.setFillColor(SLATE_900)
     c.setFont("Helvetica-Bold", 36)
-    c.drawString(28 * mm, PAGE_H / 2 + 10 * mm, section_title)
-    # underline
-    c.setStrokeColor(SLATE_900)
+    c.drawString(bar_w + 12 * mm, PAGE_H / 2 + 10 * mm, section_title)
+    # underline — brand primary
+    c.setStrokeColor(PRIMARY)
     c.setLineWidth(2)
-    c.line(28 * mm, PAGE_H / 2 + 4 * mm, 100 * mm, PAGE_H / 2 + 4 * mm)
+    c.line(bar_w + 12 * mm, PAGE_H / 2 + 4 * mm, bar_w + 84 * mm, PAGE_H / 2 + 4 * mm)
     c.setFillColor(SLATE_500)
     c.setFont("Helvetica", 10)
-    c.drawString(28 * mm, PAGE_H / 2 - 4 * mm, "Refer to subsequent pages for content.")
+    c.drawString(bar_w + 12 * mm, PAGE_H / 2 - 4 * mm, "Refer to subsequent pages for content.")
     c.showPage()
     c.save()
     return buf.getvalue()
 
 
-def build_text_section(section_no: int, section_title: str, body_text: str, comment_rows: Optional[List[dict]] = None) -> bytes:
-    """Build a text-based section page (cover + body) using Platypus."""
+def build_text_section(section_no: int, section_title: str, body_text: str,
+                       comment_rows: Optional[List[dict]] = None,
+                       kv_rows: Optional[List[dict]] = None,
+                       image_bytes: Optional[bytes] = None) -> bytes:
+    """Build a text-based section body page (no section cover here) using Platypus.
+    Optionally appends a comment-tracker table, a key/value specifications table,
+    and an embedded image (used by the Datasheet section)."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf, pagesize=A4,
@@ -350,7 +390,7 @@ def build_text_section(section_no: int, section_title: str, body_text: str, comm
         story.append(Spacer(1, 10))
         story.append(Paragraph("Comment Tracker", ParagraphStyle(
             "h2", parent=styles["Heading2"], fontName="Helvetica-Bold",
-            fontSize=13, textColor=SLATE_900, spaceAfter=6,
+            fontSize=13, textColor=PRIMARY, spaceAfter=6,
         )))
         data = [["#", "Comment", "Response", "Status"]]
         if not comment_rows:
@@ -366,20 +406,68 @@ def build_text_section(section_no: int, section_title: str, body_text: str, comm
         col_widths = [12 * mm, 75 * mm, 65 * mm, 22 * mm]
         tbl = Table(data, colWidths=col_widths, repeatRows=1)
         tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+            ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, 0), 9),
             ("FONTSIZE", (0, 1), (-1, -1), 9),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("GRID", (0, 0), (-1, -1), 0.4, SLATE_200),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_50]),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PRIMARY_TINT]),
             ("LEFTPADDING", (0, 0), (-1, -1), 5),
             ("RIGHTPADDING", (0, 0), (-1, -1), 5),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         story.append(tbl)
+
+    # Optional key/value specifications table (used by Datasheet)
+    if kv_rows:
+        story.append(Spacer(1, 12))
+        story.append(Paragraph("Specifications", ParagraphStyle(
+            "h2_specs", parent=styles["Heading2"], fontName="Helvetica-Bold",
+            fontSize=13, textColor=PRIMARY, spaceAfter=6,
+        )))
+        kv_data = [["Property", "Value"]]
+        for row in kv_rows:
+            kv_data.append([
+                Paragraph(str(row.get("label") or ""), body_style),
+                Paragraph(str(row.get("value") or ""), body_style),
+            ])
+        kv_tbl = Table(kv_data, colWidths=[60 * mm, 114 * mm], repeatRows=1)
+        kv_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("GRID", (0, 0), (-1, -1), 0.4, SLATE_200),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PRIMARY_TINT]),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(kv_tbl)
+
+    # Optional embedded image (used by Datasheet)
+    if image_bytes:
+        try:
+            from reportlab.platypus import Image as PlatypusImage
+            img = PILImage.open(io.BytesIO(image_bytes))
+            iw, ih = img.size
+            max_w = 174 * mm
+            max_h = 130 * mm
+            ratio = min(max_w / iw, max_h / ih)
+            dw, dh = iw * ratio, ih * ratio
+            story.append(Spacer(1, 12))
+            img_buf = io.BytesIO()
+            (img.convert("RGB") if img.mode not in ("RGB", "RGBA") else img).save(img_buf, format="PNG")
+            img_buf.seek(0)
+            story.append(PlatypusImage(img_buf, width=dw, height=dh))
+        except Exception as e:
+            logger.warning(f"Section image embed failed: {e}")
 
     doc.build(story)
     return buf.getvalue()
@@ -494,6 +582,7 @@ async def generate_submittal(
     datasheets_pdf: Optional[UploadFile] = File(None),
     drawings_pdf: Optional[UploadFile] = File(None),
     certifications_pdf: Optional[UploadFile] = File(None),
+    datasheets_image: Optional[UploadFile] = File(None),
 ):
     try:
         data = json.loads(payload)
@@ -523,10 +612,13 @@ async def generate_submittal(
     datasheets_bytes = await _read(datasheets_pdf)
     drawings_bytes = await _read(drawings_pdf)
     certs_bytes = await _read(certifications_pdf)
+    datasheets_image_raw = await _read(datasheets_image)
 
     logo_left_norm = _safe_image_bytes(ll_raw) if ll_raw else None
     logo_right_norm = _safe_image_bytes(lr_raw) if lr_raw else None
-    wwg_bg_norm = _safe_image_bytes(wwg_bg_raw) if wwg_bg_raw else None
+    # WWG background image is rendered with a soft watercolour effect
+    wwg_bg_norm = _watercolour_image_bytes(wwg_bg_raw) if wwg_bg_raw else None
+    datasheets_image_norm = _safe_image_bytes(datasheets_image_raw) if datasheets_image_raw else None
 
     sections = data.get("sections") or {}
     revision_history = data.get("revision_history") or []
@@ -537,7 +629,9 @@ async def generate_submittal(
     s3_text = (sections.get("s3_specification_review") or {}).get("text", "")
     s4_text = (sections.get("s4_deviations") or {}).get("text", "")
     s5_text = (sections.get("s5_ifc_layout") or {}).get("text", "")
-    s6_text = (sections.get("s6_datasheet") or {}).get("text", "")
+    s6 = sections.get("s6_datasheet") or {}
+    s6_text = s6.get("text", "")
+    s6_spec_rows = s6.get("spec_rows") or []
     s7_text = (sections.get("s7_drawing") or {}).get("text", "")
     s8_text = (sections.get("s8_certifications") or {}).get("text", "")
 
@@ -584,19 +678,29 @@ async def generate_submittal(
         if is_comments:
             if (text and text.strip()) or rows:
                 body = build_text_section(num, title, text, comment_rows=rows or [])
+        elif num == 6:
+            # Datasheet: include text, specifications table and/or embedded image
+            has_specs = any(((r.get("label") or "").strip() or (r.get("value") or "").strip()) for r in s6_spec_rows)
+            if (text and text.strip()) or has_specs or datasheets_image_norm:
+                body = build_text_section(
+                    num, f"{title} – Notes", text,
+                    kv_rows=([r for r in s6_spec_rows if (r.get("label") or "").strip() or (r.get("value") or "").strip()] if has_specs else None),
+                    image_bytes=datasheets_image_norm,
+                )
         else:
             if text and text.strip():
                 heading = f"{title} – Summary" if num == 3 else (
                     f"{title} – Design Information" if num == 5 else (
-                        f"{title} – Notes" if num in (6, 7, 8) else title
+                        f"{title} – Notes" if num in (7, 8) else title
                     )
                 )
                 body = build_text_section(num, heading, text)
         if body:
-            parts.append((body, True))  # body page — keep header/footer
+            parts.append((body, True))  # generated body page — keep header/footer
             current_page += _pc(body)
         if attachment:
-            parts.append((attachment, True))  # attachment — keep header/footer
+            # Uploaded attachment PDFs — DO NOT add header/footer
+            parts.append((attachment, False))
             current_page += _pc(attachment)
 
     # Build TOC and insert (recompute if it grew beyond 1 page)

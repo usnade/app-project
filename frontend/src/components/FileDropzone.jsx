@@ -49,7 +49,7 @@ export default function FileDropzone({
           data-testid={testId}
           className={`w-full flex flex-col items-center justify-center gap-2 border-2 border-dashed rounded-md p-6 transition-all duration-150 ${
             drag
-              ? "border-sky-500 bg-sky-50"
+              ? "border-[#00B7EF] bg-[#00B7EF]/10"
               : "border-slate-300 bg-slate-50 hover:bg-white hover:border-slate-400"
           }`}
         >

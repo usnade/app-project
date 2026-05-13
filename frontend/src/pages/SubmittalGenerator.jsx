@@ -54,6 +54,7 @@ const initialState = {
     datasheets_pdf: null,
     drawings_pdf: null,
     certifications_pdf: null,
+    datasheets_image: null,
   },
   sections: {
     s1_introduction: { text: "" },
@@ -83,7 +84,7 @@ const TextField = ({ label, value, onChange, placeholder, testId, type = "text" 
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       data-testid={testId}
-      className="w-full border border-slate-300 bg-white rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-600 focus:ring-offset-1"
+      className="w-full border border-slate-300 bg-white rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00B7EF] focus:ring-offset-1"
     />
   </div>
 );
@@ -97,7 +98,7 @@ const TextArea = ({ label, value, onChange, placeholder, testId, rows = 6 }) => 
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
       data-testid={testId}
-      className="w-full border border-slate-300 bg-white rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-600 focus:ring-offset-1 resize-y leading-relaxed"
+      className="w-full border border-slate-300 bg-white rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00B7EF] focus:ring-offset-1 resize-y leading-relaxed"
     />
   </div>
 );
@@ -105,7 +106,7 @@ const TextArea = ({ label, value, onChange, placeholder, testId, rows = 6 }) => 
 const SectionShell = ({ tag, title, description, children }) => (
   <div className="space-y-6">
     <div>
-      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-700">
+      <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#104B87]">
         {tag}
       </div>
       <h2 className="text-3xl font-display font-bold tracking-tight text-slate-950 mt-1">
@@ -415,7 +416,7 @@ export default function SubmittalGenerator() {
                             value={r.rev || ""}
                             onChange={(e) => updRev(i, "rev", e.target.value)}
                             data-testid={`rev-${i}-rev`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -424,7 +425,7 @@ export default function SubmittalGenerator() {
                             value={r.date || ""}
                             onChange={(e) => updRev(i, "date", e.target.value)}
                             data-testid={`rev-${i}-date`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -433,7 +434,7 @@ export default function SubmittalGenerator() {
                             value={r.description || ""}
                             onChange={(e) => updRev(i, "description", e.target.value)}
                             data-testid={`rev-${i}-description`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -441,7 +442,7 @@ export default function SubmittalGenerator() {
                             value={r.author || ""}
                             onChange={(e) => updRev(i, "author", e.target.value)}
                             data-testid={`rev-${i}-author`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -449,7 +450,7 @@ export default function SubmittalGenerator() {
                             value={r.reviewed_by || ""}
                             onChange={(e) => updRev(i, "reviewed_by", e.target.value)}
                             data-testid={`rev-${i}-reviewed-by`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -457,7 +458,7 @@ export default function SubmittalGenerator() {
                             value={r.approved_by || ""}
                             onChange={(e) => updRev(i, "approved_by", e.target.value)}
                             data-testid={`rev-${i}-approved-by`}
-                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                           />
                         </td>
                         <td className="px-3 py-2 align-top">
@@ -488,8 +489,8 @@ export default function SubmittalGenerator() {
               </div>
             </div>
           </div>
-          <div className="border border-slate-200 bg-sky-50/40 rounded-md p-4 text-sm text-slate-700">
-            <div className="text-xs font-semibold uppercase tracking-[0.15em] text-sky-700 mb-1">
+          <div className="border border-slate-200 bg-[#00B7EF]/10 rounded-md p-4 text-sm text-slate-700">
+            <div className="text-xs font-semibold uppercase tracking-[0.15em] text-[#104B87] mb-1">
               Table of Contents
             </div>
             Auto-generated on PDF export. Each section is listed with the exact starting page number in the assembled document — nothing to enter here.
@@ -604,11 +605,18 @@ export default function SubmittalGenerator() {
       );
     }
     if (k === "s6") {
+      const rows = state.sections.s6_datasheet.spec_rows || [];
+      const updRow = (i, field, value) => {
+        const next = rows.map((r, idx) => (idx === i ? { ...r, [field]: value } : r));
+        setSection("s6_datasheet", { spec_rows: next });
+      };
+      const addRow = () => setSection("s6_datasheet", { spec_rows: [...rows, { label: "", value: "" }] });
+      const delRow = (i) => setSection("s6_datasheet", { spec_rows: rows.filter((_, idx) => idx !== i) });
       return (
         <SectionShell
           tag="Section 6"
           title="Data Sheet"
-          description="Provide notes and upload the datasheets PDF. It will follow the section cover page."
+          description="Provide notes, an optional specifications table and/or an embedded photo, then upload the full datasheets PDF. The cover page is followed by the body, then the uploaded PDF."
         >
           <TextArea
             label="Data Sheet Notes"
@@ -617,6 +625,85 @@ export default function SubmittalGenerator() {
             placeholder="Notes about the included datasheets..."
             testId="s6-text"
           />
+
+          <div>
+            <SectionLabel>Specifications Table</SectionLabel>
+            <div className="border border-slate-300 rounded-md overflow-hidden" data-testid="specs-table">
+              <table className="w-full text-sm">
+                <thead className="text-white" style={{ backgroundColor: "#104B87" }}>
+                  <tr>
+                    <th className="text-left px-3 py-2 font-semibold w-1/3">Property</th>
+                    <th className="text-left px-3 py-2 font-semibold">Value</th>
+                    <th className="w-10"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="text-center py-5 text-slate-500 bg-slate-50">
+                        No specifications. Click "Add row" to begin.
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((r, i) => (
+                      <tr key={i} className={i % 2 === 0 ? "bg-white" : "bg-slate-50"}>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.label || ""}
+                            onChange={(e) => updRow(i, "label", e.target.value)}
+                            data-testid={`spec-${i}-label`}
+                            placeholder="e.g. Model"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.value || ""}
+                            onChange={(e) => updRow(i, "value", e.target.value)}
+                            data-testid={`spec-${i}-value`}
+                            placeholder="e.g. UV-200"
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <button
+                            type="button"
+                            onClick={() => delRow(i)}
+                            data-testid={`spec-${i}-remove`}
+                            className="text-slate-500 hover:text-red-600"
+                            aria-label="Remove row"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <div className="border-t border-slate-200 bg-slate-50 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={addRow}
+                  data-testid="specs-add-row"
+                  className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-700 hover:text-slate-900"
+                >
+                  <Plus className="h-4 w-4" /> Add row
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <FileDropzone
+            label="Datasheet Photo (Optional)"
+            helperText="PNG / JPG — embedded in the section body."
+            accept="image/*"
+            variant="image"
+            file={state.files.datasheets_image}
+            onChange={(f) => setFile("datasheets_image", f)}
+            testId="upload-datasheets-image"
+          />
+
           <FileDropzone
             label="Datasheets PDF"
             file={state.files.datasheets_pdf}
@@ -700,14 +787,14 @@ export default function SubmittalGenerator() {
                 data-testid={`review-${label.split(" ")[0].toLowerCase()}`}
               >
                 {ok ? (
-                  <CheckCircle2 className="h-5 w-5 text-sky-600 shrink-0" />
+                  <CheckCircle2 className="h-5 w-5 text-[#00B7EF] shrink-0" />
                 ) : (
                   <CircleDot className="h-5 w-5 text-slate-400 shrink-0" />
                 )}
                 <div className="text-sm text-slate-800">{label}</div>
                 <div className="ml-auto text-[11px] uppercase tracking-[0.12em] font-semibold">
                   {ok ? (
-                    <span className="text-sky-700">Ready</span>
+                    <span className="text-[#104B87]">Ready</span>
                   ) : (
                     <span className="text-slate-400">Optional</span>
                   )}
@@ -755,7 +842,7 @@ export default function SubmittalGenerator() {
               <FileText className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-700">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#104B87]">
                 Engineering · Submittals
               </div>
               <div className="text-base font-display font-bold text-slate-950 leading-tight">

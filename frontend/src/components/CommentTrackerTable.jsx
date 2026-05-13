@@ -23,7 +23,7 @@ export default function CommentTrackerTable({ rows, onChange }) {
   return (
     <div className="border border-slate-300 rounded-md overflow-hidden" data-testid="comment-tracker-table">
       <table className="w-full text-sm">
-        <thead className="bg-slate-900 text-white">
+        <thead className="text-white" style={{ backgroundColor: "#104B87" }}>
           <tr>
             <th className="text-left px-3 py-2 font-semibold w-12">#</th>
             <th className="text-left px-3 py-2 font-semibold">Comment</th>
@@ -51,7 +51,7 @@ export default function CommentTrackerTable({ rows, onChange }) {
                     value={row.number}
                     onChange={(e) => updateRow(idx, "number", e.target.value)}
                     data-testid={`ct-row-${idx}-number`}
-                    className="w-10 border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    className="w-10 border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                   />
                 </td>
                 <td className="px-3 py-2 align-top">
@@ -60,7 +60,7 @@ export default function CommentTrackerTable({ rows, onChange }) {
                     onChange={(e) => updateRow(idx, "comment", e.target.value)}
                     data-testid={`ct-row-${idx}-comment`}
                     rows={2}
-                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                   />
                 </td>
                 <td className="px-3 py-2 align-top">
@@ -69,7 +69,7 @@ export default function CommentTrackerTable({ rows, onChange }) {
                     onChange={(e) => updateRow(idx, "response", e.target.value)}
                     data-testid={`ct-row-${idx}-response`}
                     rows={2}
-                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-sky-600"
+                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
                   />
                 </td>
                 <td className="px-3 py-2 align-top">
@@ -77,7 +77,7 @@ export default function CommentTrackerTable({ rows, onChange }) {
                     value={row.status}
                     onChange={(e) => updateRow(idx, "status", e.target.value)}
                     data-testid={`ct-row-${idx}-status`}
-                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600 bg-white"
+                    className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-[#00B7EF] bg-white"
                   >
                     {STATUS.map((s) => (
                       <option key={s}>{s}</option>

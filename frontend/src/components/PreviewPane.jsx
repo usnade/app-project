@@ -208,7 +208,7 @@ export default function PreviewPane({ open, onClose, state }) {
       >
         <header className="flex items-center justify-between px-5 py-4 border-b border-slate-200 blueprint-grid">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-700">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#104B87]">
               Live Preview
             </div>
             <div className="text-base font-display font-bold text-slate-950 leading-tight">

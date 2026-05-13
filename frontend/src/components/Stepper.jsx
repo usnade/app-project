@@ -24,7 +24,7 @@ export default function Stepper({ steps, current, onJump, completion }) {
                 isActive
                   ? "bg-slate-900 text-white border-slate-900"
                   : isComplete
-                    ? "bg-sky-600 text-white border-sky-600"
+                    ? "bg-[#00B7EF] text-white border-[#00B7EF]"
                     : "bg-white text-slate-500 border-slate-300"
               }`}
             >
