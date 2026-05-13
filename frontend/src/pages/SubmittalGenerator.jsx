@@ -8,6 +8,7 @@ import {
   Eye,
   Plus,
   Trash2,
+  ArrowRight,
 } from "lucide-react";
 import FileDropzone from "@/components/FileDropzone";
 import CommentTrackerTable from "@/components/CommentTrackerTable";
@@ -76,20 +77,39 @@ const TextArea = ({ value, onChange, placeholder, testId, rows = 4 }) => (
   />
 );
 
-const Card = ({ tag, title, hint, children, testId }) => (
-  <section className="border border-slate-200 bg-white rounded-md" data-testid={testId}>
-    <header className="px-5 py-4 border-b border-slate-200">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-sky-700">
-        {tag}
-      </div>
-      <h2 className="text-lg font-display font-bold text-slate-950 mt-0.5">
-        {title}
-      </h2>
-      {hint ? <p className="text-xs text-slate-500 mt-1">{hint}</p> : null}
-    </header>
-    <div className="p-5 space-y-4">{children}</div>
-  </section>
-);
+const Card = ({ id, tag, title, hint, children, testId, nextId, nextLabel }) => {
+  const handleNext = () => {
+    if (!nextId) return;
+    const el = document.getElementById(nextId);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  return (
+    <section id={id} className="border border-slate-200 bg-white rounded-md scroll-mt-20" data-testid={testId}>
+      <header className="px-5 py-4 border-b border-slate-200">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-sky-700">
+          {tag}
+        </div>
+        <h2 className="text-lg font-display font-bold text-slate-950 mt-0.5">
+          {title}
+        </h2>
+        {hint ? <p className="text-xs text-slate-500 mt-1">{hint}</p> : null}
+      </header>
+      <div className="p-5 space-y-4">{children}</div>
+      {nextId ? (
+        <footer className="px-5 py-3 border-t border-slate-100 flex justify-end">
+          <button
+            type="button"
+            onClick={handleNext}
+            data-testid={`${testId || id}-next`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-700 hover:text-slate-900 transition-colors"
+          >
+            {nextLabel || "Next"} <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </footer>
+      ) : null}
+    </section>
+  );
+};
 
 export default function SubmittalGenerator() {
   const [state, setState] = useState(initialState);
@@ -252,10 +272,12 @@ export default function SubmittalGenerator() {
       <main className="max-w-[1100px] mx-auto px-5 lg:px-8 py-8 space-y-6">
         {/* SETUP */}
         <Card
+          id="card-setup"
           testId="setup-card"
           tag="01 Project"
           title="Project & Branding"
           hint="Required. Used in the running header on every page."
+          nextId="card-consultant"
         >
           <div id="setup-card" />
           <div className="grid sm:grid-cols-2 gap-4">
@@ -331,9 +353,11 @@ export default function SubmittalGenerator() {
 
         {/* CONSULTANT COVER */}
         <Card
+          id="card-consultant"
           tag="02 Cover"
           title="Consultant Cover Sheet"
           hint="Optional. Inserted as-is at the start of the document."
+          nextId="card-wwg"
         >
           <FileDropzone
             label="Consultant Cover Sheet PDF"
@@ -345,9 +369,11 @@ export default function SubmittalGenerator() {
 
         {/* WWG COVER + FRONT MATTER */}
         <Card
+          id="card-wwg"
           tag="03 Front Matter"
           title="WWG Cover · Revisions · TOC"
           hint="Upload a background image for the WWG cover. The next pages are an editable Revision History and an auto-numbered Table of Contents."
+          nextId="card-s1"
         >
           <FileDropzone
             label="WWG Cover Background Image"
@@ -473,7 +499,7 @@ export default function SubmittalGenerator() {
         </Card>
 
         {/* SECTION 1 */}
-        <Card tag="Section 01" title="Introduction" hint="Optional brief text.">
+        <Card id="card-s1" tag="Section 01" title="Introduction" hint="Optional brief text." nextId="card-s2">
           <TextArea
             value={state.sections.s1_introduction.text}
             onChange={(v) => setSection("s1_introduction", { text: v })}
@@ -485,9 +511,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 2 */}
         <Card
+          id="card-s2"
           tag="Section 02"
           title="Comment Tracker"
           hint="Optional structured table for review comments."
+          nextId="card-s3"
         >
           <TextArea
             value={state.sections.s2_comment_tracker.text}
@@ -504,9 +532,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 3 */}
         <Card
+          id="card-s3"
           tag="Section 03"
           title="Specification Review"
           hint="Notes + the standard PDF reviewed for compliance."
+          nextId="card-s4"
         >
           <TextArea
             value={state.sections.s3_specification_review.text}
@@ -524,9 +554,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 4 */}
         <Card
+          id="card-s4"
           tag="Section 04"
           title="Deviations Summary"
           hint="Optional brief text describing deviations from the specification."
+          nextId="card-s5"
         >
           <TextArea
             value={state.sections.s4_deviations.text}
@@ -539,9 +571,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 5 */}
         <Card
+          id="card-s5"
           tag="Section 05"
           title="IFC Layout"
           hint="Notes + optional layout PDF."
+          nextId="card-s6"
         >
           <TextArea
             value={state.sections.s5_ifc_layout.text}
@@ -559,9 +593,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 6 */}
         <Card
+          id="card-s6"
           tag="Section 06"
           title="Data Sheet"
           hint="Notes + datasheets PDF."
+          nextId="card-s7"
         >
           <TextArea
             value={state.sections.s6_datasheet.text}
@@ -579,9 +615,11 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 7 */}
         <Card
+          id="card-s7"
           tag="Section 07"
           title="Drawing"
           hint="Notes + drawings PDF."
+          nextId="card-s8"
         >
           <TextArea
             value={state.sections.s7_drawing.text}
@@ -599,9 +637,12 @@ export default function SubmittalGenerator() {
 
         {/* SECTION 8 */}
         <Card
+          id="card-s8"
           tag="Section 08"
           title="Certifications"
           hint="Notes + certifications PDF."
+          nextId="card-generate"
+          nextLabel="Review & Generate"
         >
           <TextArea
             value={state.sections.s8_certifications.text}
@@ -618,7 +659,7 @@ export default function SubmittalGenerator() {
         </Card>
 
         {/* Bottom CTA */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-t border-slate-200 pt-6 pb-12">
+        <div id="card-generate" className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-t border-slate-200 pt-6 pb-12 scroll-mt-20">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-slate-500">
               Output
