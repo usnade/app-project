@@ -675,6 +675,7 @@ async def generate_submittal(
     logo_right: Optional[UploadFile] = File(None),
     consultant_cover: Optional[UploadFile] = File(None),
     wwg_cover_bg: Optional[UploadFile] = File(None),
+    company_logo: Optional[UploadFile] = File(None),
     compliance_pdf: Optional[UploadFile] = File(None),
     ifc_pdf: Optional[UploadFile] = File(None),
     datasheets_pdf: Optional[UploadFile] = File(None),
@@ -706,6 +707,7 @@ async def generate_submittal(
     lr_raw = await _read(logo_right)
     consultant_bytes = await _read(consultant_cover)
     wwg_bg_raw = await _read(wwg_cover_bg)
+    company_logo_raw = await _read(company_logo)
     compliance_bytes = await _read(compliance_pdf)
     ifc_bytes = await _read(ifc_pdf)
     datasheets_bytes = await _read(datasheets_pdf)
@@ -724,6 +726,7 @@ async def generate_submittal(
 
     logo_left_norm = _safe_image_bytes(ll_raw) if ll_raw else None
     logo_right_norm = _safe_image_bytes(lr_raw) if lr_raw else None
+    company_logo_norm = _safe_image_bytes(company_logo_raw) if company_logo_raw else None
     # WWG background image is rendered with a soft watercolour effect
     wwg_bg_norm = _watercolour_image_bytes(wwg_bg_raw) if wwg_bg_raw else None
     datasheets_image_norm = _safe_image_bytes(datasheets_image_raw) if datasheets_image_raw else None
@@ -778,10 +781,12 @@ async def generate_submittal(
     ]
 
     toc_rows = []
+    # Logo placed on every section cover (top-right): company_logo if provided, else fall back to the right header logo
+    section_cover_logo = company_logo_norm or logo_right_norm
     # Track 0-based final page index of each section cover (computed after all parts assembled)
     section_cover_indices = {}  # section_no -> 0-based page index in final document
     for num, title, text, rows, is_comments, attachment in section_specs:
-        cover = build_section_cover(num, title, logo_right_bytes=logo_right_norm)
+        cover = build_section_cover(num, title, logo_right_bytes=section_cover_logo)
         toc_rows.append((num, title, current_page))
         section_cover_indices[num] = current_page - 1  # 0-based for pypdf
         parts.append((cover, False))  # section cover — no header/footer
@@ -819,7 +824,7 @@ async def generate_submittal(
             for i, sub in enumerate(datasheet_subsections):
                 sub_title = (sub.get("title") or f"Equipment {i + 1}").strip() or f"Equipment {i + 1}"
                 sub_info = (sub.get("info") or "").strip()
-                sub_cover = build_subsection_cover(6, i + 1, sub_title, logo_right_bytes=logo_right_norm)
+                sub_cover = build_subsection_cover(6, i + 1, sub_title, logo_right_bytes=section_cover_logo)
                 parts.append((sub_cover, False))
                 current_page += _pc(sub_cover)
                 if sub_info:

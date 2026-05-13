@@ -47,6 +47,7 @@ const initialState = {
   files: {
     logo_left: null,
     logo_right: null,
+    company_logo: null,
     consultant_cover: null,
     wwg_cover_bg: null,
     compliance_pdf: null,
@@ -350,6 +351,17 @@ export default function SubmittalGenerator() {
               file={state.files.logo_right}
               onChange={(f) => setFile("logo_right", f)}
               testId="upload-logo-right"
+            />
+          </div>
+          <div className="pt-2">
+            <FileDropzone
+              label="Company Logo — Section Covers"
+              helperText="PNG / JPG. Placed top-right on every section cover page."
+              accept="image/*"
+              variant="image"
+              file={state.files.company_logo}
+              onChange={(f) => setFile("company_logo", f)}
+              testId="upload-company-logo"
             />
           </div>
         </SectionShell>
