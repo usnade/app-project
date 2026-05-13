@@ -9,6 +9,7 @@ import {
   Plus,
   Trash2,
   ArrowRight,
+  ArrowLeft,
 } from "lucide-react";
 import FileDropzone from "@/components/FileDropzone";
 import CommentTrackerTable from "@/components/CommentTrackerTable";
@@ -77,10 +78,10 @@ const TextArea = ({ value, onChange, placeholder, testId, rows = 4 }) => (
   />
 );
 
-const Card = ({ id, tag, title, hint, children, testId, nextId, nextLabel }) => {
-  const handleNext = () => {
-    if (!nextId) return;
-    const el = document.getElementById(nextId);
+const Card = ({ id, tag, title, hint, children, testId, prevId, prevLabel, nextId, nextLabel }) => {
+  const scrollTo = (anchor) => {
+    if (!anchor) return;
+    const el = document.getElementById(anchor);
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
@@ -95,16 +96,32 @@ const Card = ({ id, tag, title, hint, children, testId, nextId, nextLabel }) => 
         {hint ? <p className="text-xs text-slate-500 mt-1">{hint}</p> : null}
       </header>
       <div className="p-5 space-y-4">{children}</div>
-      {nextId ? (
-        <footer className="px-5 py-3 border-t border-slate-100 flex justify-end">
-          <button
-            type="button"
-            onClick={handleNext}
-            data-testid={`${testId || id}-next`}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-700 hover:text-slate-900 transition-colors"
-          >
-            {nextLabel || "Next"} <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+      {prevId || nextId ? (
+        <footer className="px-5 py-3 border-t border-slate-100 flex justify-between items-center">
+          {prevId ? (
+            <button
+              type="button"
+              onClick={() => scrollTo(prevId)}
+              data-testid={`${testId || id}-prev`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-500 hover:text-slate-900 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> {prevLabel || "Previous"}
+            </button>
+          ) : (
+            <span />
+          )}
+          {nextId ? (
+            <button
+              type="button"
+              onClick={() => scrollTo(nextId)}
+              data-testid={`${testId || id}-next`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-slate-700 hover:text-slate-900 transition-colors"
+            >
+              {nextLabel || "Next"} <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <span />
+          )}
         </footer>
       ) : null}
     </section>
@@ -357,6 +374,7 @@ export default function SubmittalGenerator() {
           tag="02 Cover"
           title="Consultant Cover Sheet"
           hint="Optional. Inserted as-is at the start of the document."
+          prevId="card-setup"
           nextId="card-wwg"
         >
           <FileDropzone
@@ -373,6 +391,7 @@ export default function SubmittalGenerator() {
           tag="03 Front Matter"
           title="WWG Cover · Revisions · TOC"
           hint="Upload a background image for the WWG cover. The next pages are an editable Revision History and an auto-numbered Table of Contents."
+          prevId="card-consultant"
           nextId="card-s1"
         >
           <FileDropzone
@@ -499,7 +518,7 @@ export default function SubmittalGenerator() {
         </Card>
 
         {/* SECTION 1 */}
-        <Card id="card-s1" tag="Section 01" title="Introduction" hint="Optional brief text." nextId="card-s2">
+        <Card id="card-s1" tag="Section 01" title="Introduction" hint="Optional brief text." prevId="card-wwg" nextId="card-s2">
           <TextArea
             value={state.sections.s1_introduction.text}
             onChange={(v) => setSection("s1_introduction", { text: v })}
@@ -515,6 +534,7 @@ export default function SubmittalGenerator() {
           tag="Section 02"
           title="Comment Tracker"
           hint="Optional structured table for review comments."
+          prevId="card-s1"
           nextId="card-s3"
         >
           <TextArea
@@ -536,6 +556,7 @@ export default function SubmittalGenerator() {
           tag="Section 03"
           title="Specification Review"
           hint="Notes + the standard PDF reviewed for compliance."
+          prevId="card-s2"
           nextId="card-s4"
         >
           <TextArea
@@ -558,6 +579,7 @@ export default function SubmittalGenerator() {
           tag="Section 04"
           title="Deviations Summary"
           hint="Optional brief text describing deviations from the specification."
+          prevId="card-s3"
           nextId="card-s5"
         >
           <TextArea
@@ -575,6 +597,7 @@ export default function SubmittalGenerator() {
           tag="Section 05"
           title="IFC Layout"
           hint="Notes + optional layout PDF."
+          prevId="card-s4"
           nextId="card-s6"
         >
           <TextArea
@@ -597,6 +620,7 @@ export default function SubmittalGenerator() {
           tag="Section 06"
           title="Data Sheet"
           hint="Notes + datasheets PDF."
+          prevId="card-s5"
           nextId="card-s7"
         >
           <TextArea
@@ -619,6 +643,7 @@ export default function SubmittalGenerator() {
           tag="Section 07"
           title="Drawing"
           hint="Notes + drawings PDF."
+          prevId="card-s6"
           nextId="card-s8"
         >
           <TextArea
@@ -641,6 +666,7 @@ export default function SubmittalGenerator() {
           tag="Section 08"
           title="Certifications"
           hint="Notes + certifications PDF."
+          prevId="card-s7"
           nextId="card-generate"
           nextLabel="Review & Generate"
         >
