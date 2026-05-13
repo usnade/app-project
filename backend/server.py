@@ -142,7 +142,7 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
 
 
 def build_wwg_cover_page(meta: dict, bg_image_bytes: Optional[bytes]) -> bytes:
-    """WWG cover: optional full-page background image + centered submittal title."""
+    """WWG cover: optional full-page background image (cover-fit, may crop) + centered submittal title."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     if bg_image_bytes:
@@ -150,11 +150,17 @@ def build_wwg_cover_page(meta: dict, bg_image_bytes: Optional[bytes]) -> bytes:
             from reportlab.lib.utils import ImageReader
             img = ImageReader(io.BytesIO(bg_image_bytes))
             iw, ih = img.getSize()
-            ratio = min(PAGE_W / iw, PAGE_H / ih)
-            dw, dh = iw * ratio, ih * ratio
+            # Cover-fit: scale up so image fills both axes; crop overflow with a clip path
+            scale = max(PAGE_W / iw, PAGE_H / ih)
+            dw, dh = iw * scale, ih * scale
             x = (PAGE_W - dw) / 2
             y = (PAGE_H - dh) / 2
-            c.drawImage(img, x, y, width=dw, height=dh, mask='auto', preserveAspectRatio=True)
+            c.saveState()
+            p = c.beginPath()
+            p.rect(0, 0, PAGE_W, PAGE_H)
+            c.clipPath(p, stroke=0, fill=0)
+            c.drawImage(img, x, y, width=dw, height=dh, mask='auto', preserveAspectRatio=False)
+            c.restoreState()
         except Exception as e:
             logger.warning(f"WWG cover bg failed: {e}")
     # Centered title on a translucent band
@@ -199,9 +205,9 @@ def build_revision_history_page(rows: List[dict]) -> bytes:
     body = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",
                          fontSize=9.5, textColor=SLATE_700, leading=13)
     story = [Paragraph("DOCUMENT CONTROL", tag), Paragraph("Revision History", h), Spacer(1, 6)]
-    data = [["Rev", "Date", "Description", "Author"]]
+    data = [["Rev", "Date", "Description", "Author", "Reviewed by", "Approved by"]]
     if not rows:
-        data.append([Paragraph("—", body)] * 4)
+        data.append([Paragraph("—", body)] * 6)
     else:
         for r in rows:
             data.append([
@@ -209,8 +215,10 @@ def build_revision_history_page(rows: List[dict]) -> bytes:
                 Paragraph(str(r.get("date") or ""), body),
                 Paragraph(str(r.get("description") or ""), body),
                 Paragraph(str(r.get("author") or ""), body),
+                Paragraph(str(r.get("reviewed_by") or ""), body),
+                Paragraph(str(r.get("approved_by") or ""), body),
             ])
-    tbl = Table(data, colWidths=[18 * mm, 28 * mm, 95 * mm, 33 * mm], repeatRows=1)
+    tbl = Table(data, colWidths=[14 * mm, 22 * mm, 60 * mm, 26 * mm, 26 * mm, 26 * mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -377,6 +385,45 @@ def build_text_section(section_no: int, section_title: str, body_text: str, comm
     return buf.getvalue()
 
 
+def assemble_pdf(parts: List[tuple], meta: dict, logo_left: Optional[bytes], logo_right: Optional[bytes]) -> bytes:
+    """Assemble a list of (bytes, overlay_flag) parts into one PDF. Apply per-page-sized header/footer
+    overlay only on pages whose source part is marked overlay=True. Pages from parts with overlay=False
+    (e.g. uploaded consultant cover, generated section covers, WWG cover) are passed through untouched."""
+    # Flatten pages with their flag
+    pages_with_flag = []
+    for part_bytes, do_overlay in parts:
+        if not part_bytes:
+            continue
+        try:
+            r = PdfReader(io.BytesIO(part_bytes))
+            for p in r.pages:
+                pages_with_flag.append((p, do_overlay))
+        except Exception as e:
+            logger.warning(f"Skipping unreadable PDF chunk: {e}")
+
+    total = len(pages_with_flag)
+    writer = PdfWriter()
+    for i, (page, do_overlay) in enumerate(pages_with_flag, start=1):
+        if do_overlay:
+            try:
+                pw = float(page.mediabox.width)
+                ph = float(page.mediabox.height)
+            except Exception:
+                pw, ph = PAGE_W, PAGE_H
+            overlay_buf = io.BytesIO()
+            c = canvas.Canvas(overlay_buf, pagesize=(pw, ph))
+            _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total, page_w=pw, page_h=ph)
+            c.showPage()
+            c.save()
+            overlay_reader = PdfReader(io.BytesIO(overlay_buf.getvalue()))
+            page.merge_page(overlay_reader.pages[0])
+        writer.add_page(page)
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 def overlay_header_footer(input_pdf_bytes: bytes, meta: dict, logo_left: Optional[bytes], logo_right: Optional[bytes]) -> bytes:
     """Overlay a header+footer on EVERY page of the input PDF, sized to each page's mediabox."""
     reader = PdfReader(io.BytesIO(input_pdf_bytes))
@@ -495,20 +542,21 @@ async def generate_submittal(
     s8_text = (sections.get("s8_certifications") or {}).get("text", "")
 
     # Assemble pieces in order. Track page numbers for the TOC.
-    parts: List[bytes] = []
+    # Each entry: (bytes, overlay_header_footer?)
+    parts: List[tuple] = []
 
     if consultant_bytes:
-        parts.append(consultant_bytes)
+        parts.append((consultant_bytes, False))  # consultant cover — no header/footer
 
-    # NEW: WWG cover page (image background + centered title)
-    parts.append(build_wwg_cover_page(meta, wwg_bg_norm))
+    # WWG cover page — no header/footer (full-page background)
+    parts.append((build_wwg_cover_page(meta, wwg_bg_norm), False))
 
-    # NEW: Revision history page
-    parts.append(build_revision_history_page(revision_history))
+    # Revision history page — keep header/footer
+    parts.append((build_revision_history_page(revision_history), True))
 
-    # NEW: Table of Contents placeholder — page numbers computed after sections built
+    # Table of Contents placeholder — page numbers computed after sections built
     toc_index = len(parts)
-    parts.append(None)
+    parts.append((None, True))
     toc_pages_assumed = 1
 
     # Pages used before sections start
@@ -530,7 +578,7 @@ async def generate_submittal(
     for num, title, text, rows, is_comments, attachment in section_specs:
         cover = build_section_cover(num, title)
         toc_rows.append((num, title, current_page))
-        parts.append(cover)
+        parts.append((cover, False))  # section cover — no header/footer
         current_page += _pc(cover)
         body = None
         if is_comments:
@@ -545,10 +593,10 @@ async def generate_submittal(
                 )
                 body = build_text_section(num, heading, text)
         if body:
-            parts.append(body)
+            parts.append((body, True))  # body page — keep header/footer
             current_page += _pc(body)
         if attachment:
-            parts.append(attachment)
+            parts.append((attachment, True))  # attachment — keep header/footer
             current_page += _pc(attachment)
 
     # Build TOC and insert (recompute if it grew beyond 1 page)
@@ -558,10 +606,9 @@ async def generate_submittal(
         delta = actual_toc_pages - toc_pages_assumed
         toc_rows = [(n, t, p + delta) for (n, t, p) in toc_rows]
         toc_pdf = build_toc_page(toc_rows)
-    parts[toc_index] = toc_pdf
+    parts[toc_index] = (toc_pdf, True)
 
-    merged = merge_pdfs(parts)
-    final_pdf = overlay_header_footer(merged, meta, logo_left_norm, logo_right_norm)
+    final_pdf = assemble_pdf(parts, meta, logo_left_norm, logo_right_norm)
 
     filename_base = (meta["ref_number"] or meta["submittal_title"] or "Technical-Submittal").strip()
     filename_safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "-" for ch in filename_base)[:80] or "Technical-Submittal"

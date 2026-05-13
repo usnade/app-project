@@ -313,6 +313,8 @@ export default function SubmittalGenerator() {
             date: new Date().toISOString().slice(0, 10),
             description: "",
             author: "",
+            reviewed_by: "",
+            approved_by: "",
           },
         ]);
       const updRev = (i, field, value) =>
@@ -339,17 +341,19 @@ export default function SubmittalGenerator() {
               <table className="w-full text-sm">
                 <thead className="bg-slate-900 text-white">
                   <tr>
-                    <th className="text-left px-3 py-2 font-semibold w-20">Rev</th>
-                    <th className="text-left px-3 py-2 font-semibold w-36">Date</th>
+                    <th className="text-left px-3 py-2 font-semibold w-16">Rev</th>
+                    <th className="text-left px-3 py-2 font-semibold w-32">Date</th>
                     <th className="text-left px-3 py-2 font-semibold">Description</th>
-                    <th className="text-left px-3 py-2 font-semibold w-40">Author</th>
-                    <th className="w-12"></th>
+                    <th className="text-left px-3 py-2 font-semibold w-32">Author</th>
+                    <th className="text-left px-3 py-2 font-semibold w-32">Reviewed by</th>
+                    <th className="text-left px-3 py-2 font-semibold w-32">Approved by</th>
+                    <th className="w-10"></th>
                   </tr>
                 </thead>
                 <tbody>
                   {rh.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="text-center py-6 text-slate-500 bg-slate-50">
+                      <td colSpan={7} className="text-center py-6 text-slate-500 bg-slate-50">
                         No revisions yet. Click "Add revision" to begin.
                       </td>
                     </tr>
@@ -358,7 +362,7 @@ export default function SubmittalGenerator() {
                       <tr key={i} className={i % 2 === 0 ? "bg-white" : "bg-slate-50"}>
                         <td className="px-3 py-2 align-top">
                           <input
-                            value={r.rev}
+                            value={r.rev || ""}
                             onChange={(e) => updRev(i, "rev", e.target.value)}
                             data-testid={`rev-${i}-rev`}
                             className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
@@ -367,7 +371,7 @@ export default function SubmittalGenerator() {
                         <td className="px-3 py-2 align-top">
                           <input
                             type="date"
-                            value={r.date}
+                            value={r.date || ""}
                             onChange={(e) => updRev(i, "date", e.target.value)}
                             data-testid={`rev-${i}-date`}
                             className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
@@ -376,7 +380,7 @@ export default function SubmittalGenerator() {
                         <td className="px-3 py-2 align-top">
                           <textarea
                             rows={2}
-                            value={r.description}
+                            value={r.description || ""}
                             onChange={(e) => updRev(i, "description", e.target.value)}
                             data-testid={`rev-${i}-description`}
                             className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-sky-600"
@@ -384,9 +388,25 @@ export default function SubmittalGenerator() {
                         </td>
                         <td className="px-3 py-2 align-top">
                           <input
-                            value={r.author}
+                            value={r.author || ""}
                             onChange={(e) => updRev(i, "author", e.target.value)}
                             data-testid={`rev-${i}-author`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.reviewed_by || ""}
+                            onChange={(e) => updRev(i, "reviewed_by", e.target.value)}
+                            data-testid={`rev-${i}-reviewed-by`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.approved_by || ""}
+                            onChange={(e) => updRev(i, "approved_by", e.target.value)}
+                            data-testid={`rev-${i}-approved-by`}
                             className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
                           />
                         </td>
