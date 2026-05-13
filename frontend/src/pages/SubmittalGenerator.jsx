@@ -22,7 +22,7 @@ const API = `${BACKEND_URL}/api`;
 const STEPS = [
   { key: "setup", title: "Setup & Logos", subtitle: "Project info + header branding" },
   { key: "consultant", title: "Consultant Cover Sheet", subtitle: "Upload 4-page cover" },
-  { key: "wwg", title: "WWG Cover Sheet", subtitle: "Upload 3-page cover" },
+  { key: "wwg", title: "WWG Cover & Front Matter", subtitle: "Cover bg · revisions · TOC" },
   { key: "s1", title: "Section 1 — Introduction", subtitle: "Brief text" },
   { key: "s2", title: "Section 2 — Comment Tracker", subtitle: "Structured table + notes" },
   { key: "s3", title: "Section 3 — Specification Review", subtitle: "Notes + compliance PDF" },
@@ -46,7 +46,7 @@ const initialState = {
     logo_left: null,
     logo_right: null,
     consultant_cover: null,
-    wwg_cover: null,
+    wwg_cover_bg: null,
     compliance_pdf: null,
     ifc_pdf: null,
     datasheets_pdf: null,
@@ -63,6 +63,7 @@ const initialState = {
     s7_drawing: { text: "" },
     s8_certifications: { text: "" },
   },
+  revision_history: [],
 };
 
 const SectionLabel = ({ children }) => (
@@ -143,7 +144,7 @@ export default function SubmittalGenerator() {
       !!state.meta.ref_number &&
       !!state.meta.submittal_title;
     c.consultant = !!state.files.consultant_cover;
-    c.wwg = !!state.files.wwg_cover;
+    c.wwg = !!state.files.wwg_cover_bg || state.revision_history.length > 0;
     c.s1 = !!state.sections.s1_introduction.text.trim();
     c.s2 =
       !!state.sections.s2_comment_tracker.text.trim() ||
@@ -182,6 +183,7 @@ export default function SubmittalGenerator() {
         JSON.stringify({
           ...state.meta,
           sections: state.sections,
+          revision_history: state.revision_history,
         })
       );
       Object.entries(state.files).forEach(([k, f]) => {
@@ -301,19 +303,127 @@ export default function SubmittalGenerator() {
       );
     }
     if (k === "wwg") {
+      const rh = state.revision_history;
+      const setRH = (next) => setState((s) => ({ ...s, revision_history: next }));
+      const addRev = () =>
+        setRH([
+          ...rh,
+          {
+            rev: String(rh.length + 1).padStart(2, "0"),
+            date: new Date().toISOString().slice(0, 10),
+            description: "",
+            author: "",
+          },
+        ]);
+      const updRev = (i, field, value) =>
+        setRH(rh.map((r, idx) => (idx === i ? { ...r, [field]: value } : r)));
+      const delRev = (i) => setRH(rh.filter((_, idx) => idx !== i));
       return (
         <SectionShell
-          tag="Step 03 — Cover"
-          title="WWG Cover Sheet"
-          description="Upload the 3-page WWG Cover Sheet PDF. It will be inserted right after the Consultant Cover Sheet."
+          tag="Step 03 — WWG Front Matter"
+          title="WWG Cover · Revisions · TOC"
+          description="Upload a background image (e.g. Whitewater logo / cover artwork) for the WWG cover page; the submittal title is centered on top. The next page is your typeable Revision History. The page after that is a Table of Contents that is auto-numbered on PDF generation."
         >
           <FileDropzone
-            label="WWG Cover Sheet (PDF, 3 pages)"
-            helperText="PDF only"
-            file={state.files.wwg_cover}
-            onChange={(f) => setFile("wwg_cover", f)}
-            testId="upload-wwg-cover"
+            label="WWG Cover Background Image"
+            helperText="PNG / JPG. Full-page background. Submittal title overlays the center."
+            accept="image/*"
+            variant="image"
+            file={state.files.wwg_cover_bg}
+            onChange={(f) => setFile("wwg_cover_bg", f)}
+            testId="upload-wwg-cover-bg"
           />
+          <div>
+            <SectionLabel>Revision History</SectionLabel>
+            <div className="border border-slate-300 rounded-md overflow-hidden" data-testid="revision-history-table">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-900 text-white">
+                  <tr>
+                    <th className="text-left px-3 py-2 font-semibold w-20">Rev</th>
+                    <th className="text-left px-3 py-2 font-semibold w-36">Date</th>
+                    <th className="text-left px-3 py-2 font-semibold">Description</th>
+                    <th className="text-left px-3 py-2 font-semibold w-40">Author</th>
+                    <th className="w-12"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rh.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center py-6 text-slate-500 bg-slate-50">
+                        No revisions yet. Click "Add revision" to begin.
+                      </td>
+                    </tr>
+                  ) : (
+                    rh.map((r, i) => (
+                      <tr key={i} className={i % 2 === 0 ? "bg-white" : "bg-slate-50"}>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.rev}
+                            onChange={(e) => updRev(i, "rev", e.target.value)}
+                            data-testid={`rev-${i}-rev`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            type="date"
+                            value={r.date}
+                            onChange={(e) => updRev(i, "date", e.target.value)}
+                            data-testid={`rev-${i}-date`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <textarea
+                            rows={2}
+                            value={r.description}
+                            onChange={(e) => updRev(i, "description", e.target.value)}
+                            data-testid={`rev-${i}-description`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs resize-y focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <input
+                            value={r.author}
+                            onChange={(e) => updRev(i, "author", e.target.value)}
+                            data-testid={`rev-${i}-author`}
+                            className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-sky-600"
+                          />
+                        </td>
+                        <td className="px-3 py-2 align-top">
+                          <button
+                            type="button"
+                            onClick={() => delRev(i)}
+                            data-testid={`rev-${i}-remove`}
+                            className="text-slate-500 hover:text-red-600"
+                            aria-label="Remove revision"
+                          >
+                            ×
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <div className="border-t border-slate-200 bg-slate-50 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={addRev}
+                  data-testid="revision-history-add"
+                  className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-700 hover:text-slate-900"
+                >
+                  + Add revision
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="border border-slate-200 bg-sky-50/40 rounded-md p-4 text-sm text-slate-700">
+            <div className="text-xs font-semibold uppercase tracking-[0.15em] text-sky-700 mb-1">
+              Table of Contents
+            </div>
+            Auto-generated on PDF export. Each section is listed with the exact starting page number in the assembled document — nothing to enter here.
+          </div>
         </SectionShell>
       );
     }
@@ -498,7 +608,7 @@ export default function SubmittalGenerator() {
       const checks = [
         ["Setup & Logos", completion.setup],
         ["Consultant Cover Sheet", completion.consultant],
-        ["WWG Cover Sheet", completion.wwg],
+        ["WWG Cover · Revisions · TOC", completion.wwg],
         ["Section 1 — Introduction", completion.s1],
         ["Section 2 — Comment Tracker", completion.s2],
         ["Section 3 — Specification Review", completion.s3],

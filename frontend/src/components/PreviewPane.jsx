@@ -139,12 +139,14 @@ export default function PreviewPane({ open, onClose, state }) {
     });
     list.push({
       key: "wwg",
-      title: "WWG Cover Sheet",
-      hint: "After consultant cover",
-      content: state.files.wwg_cover ? (
-        <PdfThumb file={state.files.wwg_cover} />
+      title: "WWG Cover · Revisions · TOC",
+      hint: state.files.wwg_cover_bg
+        ? "Background image + auto TOC"
+        : "Default cover + auto TOC",
+      content: state.files.wwg_cover_bg ? (
+        <ImageThumb file={state.files.wwg_cover_bg} />
       ) : (
-        <PlaceholderThumb label="Not uploaded" />
+        <PlaceholderThumb label="Cover bg not set" />
       ),
     });
 

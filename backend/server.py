@@ -141,6 +141,144 @@ def _draw_header_footer(c: canvas.Canvas, meta: dict, logo_left_bytes: Optional[
     c.drawCentredString(page_w / 2, footer_h / 2 - 2, date_str)
 
 
+def build_wwg_cover_page(meta: dict, bg_image_bytes: Optional[bytes]) -> bytes:
+    """WWG cover: optional full-page background image + centered submittal title."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    if bg_image_bytes:
+        try:
+            from reportlab.lib.utils import ImageReader
+            img = ImageReader(io.BytesIO(bg_image_bytes))
+            iw, ih = img.getSize()
+            ratio = min(PAGE_W / iw, PAGE_H / ih)
+            dw, dh = iw * ratio, ih * ratio
+            x = (PAGE_W - dw) / 2
+            y = (PAGE_H - dh) / 2
+            c.drawImage(img, x, y, width=dw, height=dh, mask='auto', preserveAspectRatio=True)
+        except Exception as e:
+            logger.warning(f"WWG cover bg failed: {e}")
+    # Centered title on a translucent band
+    title = meta.get("submittal_title") or "Technical Submittal"
+    c.setFillColorRGB(1, 1, 1, 0.85)
+    band_h = 60 * mm
+    c.rect(0, (PAGE_H - band_h) / 2, PAGE_W, band_h, fill=1, stroke=0)
+    c.setFillColor(SLATE_900)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawCentredString(PAGE_W / 2, PAGE_H / 2 + 18 * mm, "TECHNICAL SUBMITTAL")
+    c.setFont("Helvetica-Bold", 26)
+    # wrap title into up to 2 lines
+    words = title.split()
+    line1, line2 = title, ""
+    if len(title) > 40:
+        mid = len(words) // 2
+        line1 = " ".join(words[:mid])
+        line2 = " ".join(words[mid:])
+    c.drawCentredString(PAGE_W / 2, PAGE_H / 2 + 4 * mm, line1)
+    if line2:
+        c.drawCentredString(PAGE_W / 2, PAGE_H / 2 - 8 * mm, line2)
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica", 10)
+    meta_line = " | ".join(filter(None, [meta.get("project_name"), meta.get("ref_number"), f"Rev {meta['revision']}" if meta.get("revision") else None]))
+    c.drawCentredString(PAGE_W / 2, PAGE_H / 2 - 20 * mm, meta_line[:120])
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def build_revision_history_page(rows: List[dict]) -> bytes:
+    """Single-page (or multi-page) revision history table."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4,
+                            leftMargin=CONTENT_LEFT, rightMargin=CONTENT_RIGHT,
+                            topMargin=CONTENT_TOP_MARGIN, bottomMargin=CONTENT_BOTTOM_MARGIN)
+    styles = getSampleStyleSheet()
+    h = ParagraphStyle("h", parent=styles["Heading1"], fontName="Helvetica-Bold",
+                      fontSize=22, textColor=SLATE_900, leading=26, spaceAfter=8)
+    tag = ParagraphStyle("tag", parent=styles["Normal"], fontName="Helvetica-Bold",
+                        fontSize=9, textColor=SLATE_500, spaceAfter=2)
+    body = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",
+                         fontSize=9.5, textColor=SLATE_700, leading=13)
+    story = [Paragraph("DOCUMENT CONTROL", tag), Paragraph("Revision History", h), Spacer(1, 6)]
+    data = [["Rev", "Date", "Description", "Author"]]
+    if not rows:
+        data.append([Paragraph("—", body)] * 4)
+    else:
+        for r in rows:
+            data.append([
+                Paragraph(str(r.get("rev") or ""), body),
+                Paragraph(str(r.get("date") or ""), body),
+                Paragraph(str(r.get("description") or ""), body),
+                Paragraph(str(r.get("author") or ""), body),
+            ])
+    tbl = Table(data, colWidths=[18 * mm, 28 * mm, 95 * mm, 33 * mm], repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 9),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("GRID", (0, 0), (-1, -1), 0.4, SLATE_200),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_50]),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    story.append(tbl)
+    doc.build(story)
+    return buf.getvalue()
+
+
+def build_toc_page(toc_rows: List[tuple]) -> bytes:
+    """Single-page Table of Contents (section_no, title, page_no)."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4,
+                            leftMargin=CONTENT_LEFT, rightMargin=CONTENT_RIGHT,
+                            topMargin=CONTENT_TOP_MARGIN, bottomMargin=CONTENT_BOTTOM_MARGIN)
+    styles = getSampleStyleSheet()
+    h = ParagraphStyle("h", parent=styles["Heading1"], fontName="Helvetica-Bold",
+                      fontSize=22, textColor=SLATE_900, leading=26, spaceAfter=8)
+    tag = ParagraphStyle("tag", parent=styles["Normal"], fontName="Helvetica-Bold",
+                        fontSize=9, textColor=SLATE_500, spaceAfter=2)
+    body = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",
+                         fontSize=11, textColor=SLATE_700, leading=16)
+    body_b = ParagraphStyle("bb", parent=body, fontName="Helvetica-Bold", textColor=SLATE_900)
+    story = [Paragraph("CONTENTS", tag), Paragraph("Table of Contents", h), Spacer(1, 10)]
+    data = [["#", "Section", "Page"]]
+    for n, title, pageno in toc_rows:
+        data.append([
+            Paragraph(f"{n:02d}", body_b),
+            Paragraph(title, body),
+            Paragraph(str(pageno), body_b),
+        ])
+    tbl = Table(data, colWidths=[18 * mm, 130 * mm, 26 * mm], repeatRows=1)
+    tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), SLATE_900),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, 0), 10),
+        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.3, SLATE_200),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(tbl)
+    doc.build(story)
+    return buf.getvalue()
+
+
+def _pc(b: Optional[bytes]) -> int:
+    if not b:
+        return 0
+    try:
+        return len(PdfReader(io.BytesIO(b)).pages)
+    except Exception:
+        return 0
+
+
 def build_section_cover(section_no: int, section_title: str) -> bytes:
     """Single-page section cover sheet."""
     buf = io.BytesIO()
@@ -303,7 +441,7 @@ async def generate_submittal(
     logo_left: Optional[UploadFile] = File(None),
     logo_right: Optional[UploadFile] = File(None),
     consultant_cover: Optional[UploadFile] = File(None),
-    wwg_cover: Optional[UploadFile] = File(None),
+    wwg_cover_bg: Optional[UploadFile] = File(None),
     compliance_pdf: Optional[UploadFile] = File(None),
     ifc_pdf: Optional[UploadFile] = File(None),
     datasheets_pdf: Optional[UploadFile] = File(None),
@@ -332,7 +470,7 @@ async def generate_submittal(
     ll_raw = await _read(logo_left)
     lr_raw = await _read(logo_right)
     consultant_bytes = await _read(consultant_cover)
-    wwg_bytes = await _read(wwg_cover)
+    wwg_bg_raw = await _read(wwg_cover_bg)
     compliance_bytes = await _read(compliance_pdf)
     ifc_bytes = await _read(ifc_pdf)
     datasheets_bytes = await _read(datasheets_pdf)
@@ -341,8 +479,10 @@ async def generate_submittal(
 
     logo_left_norm = _safe_image_bytes(ll_raw) if ll_raw else None
     logo_right_norm = _safe_image_bytes(lr_raw) if lr_raw else None
+    wwg_bg_norm = _safe_image_bytes(wwg_bg_raw) if wwg_bg_raw else None
 
     sections = data.get("sections") or {}
+    revision_history = data.get("revision_history") or []
     s1_text = (sections.get("s1_introduction") or {}).get("text", "")
     s2 = sections.get("s2_comment_tracker") or {}
     s2_text = s2.get("text", "")
@@ -354,63 +494,71 @@ async def generate_submittal(
     s7_text = (sections.get("s7_drawing") or {}).get("text", "")
     s8_text = (sections.get("s8_certifications") or {}).get("text", "")
 
-    # Assemble pieces in order (raw, no headers yet)
+    # Assemble pieces in order. Track page numbers for the TOC.
     parts: List[bytes] = []
 
     if consultant_bytes:
         parts.append(consultant_bytes)
-    if wwg_bytes:
-        parts.append(wwg_bytes)
 
-    # Section 1 — Introduction
-    parts.append(build_section_cover(1, "Introduction"))
-    if s1_text and s1_text.strip():
-        parts.append(build_text_section(1, "Introduction", s1_text))
+    # NEW: WWG cover page (image background + centered title)
+    parts.append(build_wwg_cover_page(meta, wwg_bg_norm))
 
-    # Section 2 — Comment Tracker
-    parts.append(build_section_cover(2, "Comment Tracker"))
-    if (s2_text and s2_text.strip()) or s2_rows:
-        parts.append(build_text_section(2, "Comment Tracker", s2_text, comment_rows=s2_rows))
+    # NEW: Revision history page
+    parts.append(build_revision_history_page(revision_history))
 
-    # Section 3 — Specification Review
-    parts.append(build_section_cover(3, "Specification Review"))
-    if s3_text:
-        parts.append(build_text_section(3, "Specification Review – Summary", s3_text))
-    if compliance_bytes:
-        parts.append(compliance_bytes)
+    # NEW: Table of Contents placeholder — page numbers computed after sections built
+    toc_index = len(parts)
+    parts.append(None)
+    toc_pages_assumed = 1
 
-    # Section 4 — Deviations Summary
-    parts.append(build_section_cover(4, "Deviations Summary"))
-    if s4_text and s4_text.strip():
-        parts.append(build_text_section(4, "Deviations Summary", s4_text))
+    # Pages used before sections start
+    fixed_before_sections = _pc(consultant_bytes) + 1 + 1 + toc_pages_assumed
+    current_page = fixed_before_sections + 1  # next page = first section cover
 
-    # Section 5 — IFC Layout
-    parts.append(build_section_cover(5, "IFC Layout"))
-    if s5_text:
-        parts.append(build_text_section(5, "IFC Layout – Design Information", s5_text))
-    if ifc_bytes:
-        parts.append(ifc_bytes)
+    section_specs = [
+        (1, "Introduction", s1_text, None, False, None),
+        (2, "Comment Tracker", s2_text, s2_rows, True, None),
+        (3, "Specification Review", s3_text, None, False, compliance_bytes),
+        (4, "Deviations Summary", s4_text, None, False, None),
+        (5, "IFC Layout", s5_text, None, False, ifc_bytes),
+        (6, "Data Sheet", s6_text, None, False, datasheets_bytes),
+        (7, "Drawing", s7_text, None, False, drawings_bytes),
+        (8, "Certifications", s8_text, None, False, certs_bytes),
+    ]
 
-    # Section 6 — Data Sheet
-    parts.append(build_section_cover(6, "Data Sheet"))
-    if s6_text:
-        parts.append(build_text_section(6, "Data Sheet – Notes", s6_text))
-    if datasheets_bytes:
-        parts.append(datasheets_bytes)
+    toc_rows = []
+    for num, title, text, rows, is_comments, attachment in section_specs:
+        cover = build_section_cover(num, title)
+        toc_rows.append((num, title, current_page))
+        parts.append(cover)
+        current_page += _pc(cover)
+        body = None
+        if is_comments:
+            if (text and text.strip()) or rows:
+                body = build_text_section(num, title, text, comment_rows=rows or [])
+        else:
+            if text and text.strip():
+                heading = f"{title} – Summary" if num == 3 else (
+                    f"{title} – Design Information" if num == 5 else (
+                        f"{title} – Notes" if num in (6, 7, 8) else title
+                    )
+                )
+                body = build_text_section(num, heading, text)
+        if body:
+            parts.append(body)
+            current_page += _pc(body)
+        if attachment:
+            parts.append(attachment)
+            current_page += _pc(attachment)
 
-    # Section 7 — Drawing
-    parts.append(build_section_cover(7, "Drawing"))
-    if s7_text:
-        parts.append(build_text_section(7, "Drawing – Notes", s7_text))
-    if drawings_bytes:
-        parts.append(drawings_bytes)
-
-    # Section 8 — Certifications
-    parts.append(build_section_cover(8, "Certifications"))
-    if s8_text:
-        parts.append(build_text_section(8, "Certifications – Notes", s8_text))
-    if certs_bytes:
-        parts.append(certs_bytes)
+    # Build TOC and insert (recompute if it grew beyond 1 page)
+    toc_pdf = build_toc_page(toc_rows)
+    actual_toc_pages = _pc(toc_pdf)
+    if actual_toc_pages != toc_pages_assumed:
+        delta = actual_toc_pages - toc_pages_assumed
+        toc_rows = [(n, t, p + delta) for (n, t, p) in toc_rows]
+        toc_pdf = build_toc_page(toc_rows)
+    parts[toc_index] = toc_pdf
 
     merged = merge_pdfs(parts)
     final_pdf = overlay_header_footer(merged, meta, logo_left_norm, logo_right_norm)
