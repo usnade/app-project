@@ -198,13 +198,26 @@ export default function SubmittalGenerator() {
         timeout: 120000,
       });
 
+      // Verify the server actually returned a PDF, not an error page
+      const ct = (res.headers && (res.headers["content-type"] || res.headers["Content-Type"])) || "";
+      if (!ct.toLowerCase().includes("application/pdf")) {
+        // If server returned JSON/HTML error, read it for a clearer message
+        let errText = "";
+        try {
+          errText = await res.data.text();
+        } catch (_e) {
+          // ignore
+        }
+        throw new Error(
+          `Server did not return a PDF (got ${ct || "unknown"}). ${errText.slice(0, 200)}`
+        );
+      }
+
       if (!res.data || res.data.size === 0) {
         throw new Error("Empty response from server");
       }
-      const blob =
-        res.data instanceof Blob
-          ? res.data
-          : new Blob([res.data], { type: "application/pdf" });
+      // Force MIME so the browser can't misinterpret it
+      const blob = new Blob([res.data], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
 
       const base =
@@ -213,18 +226,33 @@ export default function SubmittalGenerator() {
         "Technical-Submittal";
       const filename = `${base.replace(/[^a-zA-Z0-9-_]+/g, "-")}.pdf`;
 
+      // Single, reliable download via <a download>. No window.open — that was
+      // causing browsers to "save" the new-tab HTML wrapper as the .pdf
+      // file, producing a file PDF readers couldn't open.
       const a = document.createElement("a");
       a.href = url;
       a.download = filename;
       a.rel = "noopener";
+      a.style.display = "none";
       document.body.appendChild(a);
       a.click();
-      a.remove();
-      window.open(url, "_blank", "noopener");
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      // Keep the blob URL alive for ~2 minutes in case the user wants to open it
+      setTimeout(() => {
+        try {
+          a.remove();
+        } catch (_e) {
+          // ignore
+        }
+        URL.revokeObjectURL(url);
+      }, 120_000);
 
-      toast.success(`Saved as ${filename} — also opened in new tab`, {
+      toast.success(`Saved as ${filename}`, {
         id: toastId,
+        description: "Open the file from your Downloads folder.",
+        action: {
+          label: "Open",
+          onClick: () => window.open(url, "_blank", "noopener"),
+        },
       });
     } catch (e) {
       console.error("generate failed", e);
