@@ -62,11 +62,12 @@ const initialState = {
     s3_specification_review: { text: "" },
     s4_deviations: { text: "" },
     s5_ifc_layout: { text: "" },
-    s6_datasheet: { text: "" },
+    s6_datasheet: { text: "", spec_rows: [] },
     s7_drawing: { text: "" },
     s8_certifications: { text: "" },
   },
   revision_history: [],
+  datasheet_subsections: [],
 };
 
 const SectionLabel = ({ children }) => (
@@ -188,35 +189,56 @@ export default function SubmittalGenerator() {
           ...state.meta,
           sections: state.sections,
           revision_history: state.revision_history,
+          datasheet_subsections: (state.datasheet_subsections || []).map((s) => ({
+            title: s.title || "",
+            info: s.info || "",
+          })),
         })
       );
       Object.entries(state.files).forEach(([k, f]) => {
         if (f) fd.append(k, f, f.name);
       });
+      // Append datasheet sub PDFs in the same order as datasheet_subsections
+      (state.datasheet_subsections || []).forEach((s) => {
+        if (s.file) fd.append("datasheet_subs", s.file, s.file.name);
+      });
 
       const res = await axios.post(`${API}/generate-submittal`, fd, {
         responseType: "blob",
         timeout: 120000,
+        validateStatus: () => true, // we'll handle non-2xx ourselves
       });
 
-      // Verify the server actually returned a PDF, not an error page
-      const ct = (res.headers && (res.headers["content-type"] || res.headers["Content-Type"])) || "";
-      if (!ct.toLowerCase().includes("application/pdf")) {
-        // If server returned JSON/HTML error, read it for a clearer message
+      if (res.status >= 400) {
         let errText = "";
         try {
           errText = await res.data.text();
         } catch (_e) {
           // ignore
         }
-        throw new Error(
-          `Server did not return a PDF (got ${ct || "unknown"}). ${errText.slice(0, 200)}`
-        );
+        throw new Error(`Server returned ${res.status}. ${errText.slice(0, 200)}`);
       }
 
       if (!res.data || res.data.size === 0) {
         throw new Error("Empty response from server");
       }
+
+      // Validate the body is a real PDF (more reliable than headers in some envs)
+      const headSlice = res.data.slice(0, 5);
+      const headText = await headSlice.text();
+      if (!headText.startsWith("%PDF-")) {
+        // Read a chunk for diagnostics
+        let preview = "";
+        try {
+          preview = await res.data.slice(0, 300).text();
+        } catch (_e) {
+          // ignore
+        }
+        throw new Error(
+          `Response is not a PDF (first bytes: "${headText}"). ${preview}`
+        );
+      }
+
       // Force MIME so the browser can't misinterpret it
       const blob = new Blob([res.data], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
@@ -227,9 +249,7 @@ export default function SubmittalGenerator() {
         "Technical-Submittal";
       const filename = `${base.replace(/[^a-zA-Z0-9-_]+/g, "-")}.pdf`;
 
-      // Single, reliable download via <a download>. No window.open — that was
-      // causing browsers to "save" the new-tab HTML wrapper as the .pdf
-      // file, producing a file PDF readers couldn't open.
+      // Single, reliable download via <a download>.
       const a = document.createElement("a");
       a.href = url;
       a.download = filename;
@@ -237,7 +257,6 @@ export default function SubmittalGenerator() {
       a.style.display = "none";
       document.body.appendChild(a);
       a.click();
-      // Keep the blob URL alive for ~2 minutes in case the user wants to open it
       setTimeout(() => {
         try {
           a.remove();
@@ -710,6 +729,102 @@ export default function SubmittalGenerator() {
             onChange={(f) => setFile("datasheets_pdf", f)}
             testId="upload-datasheets-pdf"
           />
+
+          <div className="border-t border-slate-200 pt-5">
+            <SectionLabel>Multiple Equipment — Sub-sections</SectionLabel>
+            <p className="text-xs text-slate-500 -mt-1 mb-3">
+              For more than one equipment, add a sub-section per equipment. Each becomes its own sub-cover page with a title and brief info, followed by its uploaded datasheet PDF.
+            </p>
+            <div className="space-y-3" data-testid="datasheet-subs">
+              {(state.datasheet_subsections || []).map((sub, i) => (
+                <div key={i} className="border border-slate-300 rounded-md p-4 bg-white space-y-3" data-testid={`ds-sub-${i}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-xs font-semibold uppercase tracking-[0.12em] text-[#104B87]">
+                      Equipment {i + 1}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setState((s) => ({
+                          ...s,
+                          datasheet_subsections: s.datasheet_subsections.filter((_, idx) => idx !== i),
+                        }))
+                      }
+                      data-testid={`ds-sub-${i}-remove`}
+                      className="text-slate-500 hover:text-red-600"
+                      aria-label="Remove sub-section"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div>
+                    <SectionLabel>Sub-section Title</SectionLabel>
+                    <input
+                      value={sub.title || ""}
+                      onChange={(e) =>
+                        setState((s) => ({
+                          ...s,
+                          datasheet_subsections: s.datasheet_subsections.map((x, idx) =>
+                            idx === i ? { ...x, title: e.target.value } : x
+                          ),
+                        }))
+                      }
+                      data-testid={`ds-sub-${i}-title`}
+                      placeholder="e.g. Pump A — Vertical 3.5 kW"
+                      className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
+                    />
+                  </div>
+                  <div>
+                    <SectionLabel>Information</SectionLabel>
+                    <textarea
+                      rows={3}
+                      value={sub.info || ""}
+                      onChange={(e) =>
+                        setState((s) => ({
+                          ...s,
+                          datasheet_subsections: s.datasheet_subsections.map((x, idx) =>
+                            idx === i ? { ...x, info: e.target.value } : x
+                          ),
+                        }))
+                      }
+                      data-testid={`ds-sub-${i}-info`}
+                      placeholder="Brief description of this equipment..."
+                      className="w-full border border-slate-300 rounded-md px-3 py-2 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-[#00B7EF]"
+                    />
+                  </div>
+                  <FileDropzone
+                    label="Equipment Datasheet PDF"
+                    file={sub.file || null}
+                    onChange={(f) =>
+                      setState((s) => ({
+                        ...s,
+                        datasheet_subsections: s.datasheet_subsections.map((x, idx) =>
+                          idx === i ? { ...x, file: f } : x
+                        ),
+                      }))
+                    }
+                    testId={`ds-sub-${i}-file`}
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setState((s) => ({
+                    ...s,
+                    datasheet_subsections: [
+                      ...(s.datasheet_subsections || []),
+                      { title: "", info: "", file: null },
+                    ],
+                  }))
+                }
+                data-testid="ds-sub-add"
+                className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-700 hover:text-slate-900 border border-slate-300 rounded-md px-3 py-2 bg-white hover:bg-slate-50"
+              >
+                <Plus className="h-4 w-4" /> Add equipment sub-section
+              </button>
+            </div>
+          </div>
         </SectionShell>
       );
     }

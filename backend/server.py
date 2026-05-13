@@ -22,6 +22,8 @@ from reportlab.platypus import (
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import Link
+from pypdf.generic import Fit
 from PIL import Image as PILImage
 
 
@@ -271,45 +273,69 @@ def build_revision_history_page(rows: List[dict]) -> bytes:
     return buf.getvalue()
 
 
-def build_toc_page(toc_rows: List[tuple]) -> bytes:
-    """Single-page Table of Contents (section_no, title, page_no)."""
+def build_toc_page(toc_rows: List[tuple]) -> tuple:
+    """Single-page Table of Contents. Returns (pdf_bytes, link_rects) where link_rects is
+    a list of (section_no, (x1, y1, x2, y2)) for adding Link annotations later."""
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4,
-                            leftMargin=CONTENT_LEFT, rightMargin=CONTENT_RIGHT,
-                            topMargin=CONTENT_TOP_MARGIN, bottomMargin=CONTENT_BOTTOM_MARGIN)
-    styles = getSampleStyleSheet()
-    h = ParagraphStyle("h", parent=styles["Heading1"], fontName="Helvetica-Bold",
-                      fontSize=22, textColor=SLATE_900, leading=26, spaceAfter=8)
-    tag = ParagraphStyle("tag", parent=styles["Normal"], fontName="Helvetica-Bold",
-                        fontSize=9, textColor=SLATE_500, spaceAfter=2)
-    body = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",
-                         fontSize=11, textColor=SLATE_700, leading=16)
-    body_b = ParagraphStyle("bb", parent=body, fontName="Helvetica-Bold", textColor=SLATE_900)
-    story = [Paragraph("CONTENTS", tag), Paragraph("Table of Contents", h), Spacer(1, 10)]
-    data = [["#", "Section", "Page"]]
-    for n, title, pageno in toc_rows:
-        data.append([
-            Paragraph(f"{n:02d}", body_b),
-            Paragraph(title, body),
-            Paragraph(str(pageno), body_b),
-        ])
-    tbl = Table(data, colWidths=[18 * mm, 130 * mm, 26 * mm], repeatRows=1)
-    tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 10),
-        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.3, SLATE_200),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-    ]))
-    story.append(tbl)
-    doc.build(story)
-    return buf.getvalue()
+    c = canvas.Canvas(buf, pagesize=A4)
+    margin_l = CONTENT_LEFT
+    margin_r = CONTENT_RIGHT
+    width = PAGE_W - margin_l - margin_r
+    top = PAGE_H - CONTENT_TOP_MARGIN
+
+    # Tag + Title
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(margin_l, top, "CONTENTS")
+    c.setFillColor(SLATE_900)
+    c.setFont("Helvetica-Bold", 22)
+    c.drawString(margin_l, top - 9 * mm, "Table of Contents")
+
+    # Header bar
+    header_h = 9 * mm
+    header_y = top - 22 * mm
+    c.setFillColor(PRIMARY)
+    c.rect(margin_l, header_y, width, header_h, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(margin_l + 4 * mm, header_y + header_h / 2 - 3, "#")
+    c.drawString(margin_l + 18 * mm, header_y + header_h / 2 - 3, "Section")
+    c.drawRightString(margin_l + width - 4 * mm, header_y + header_h / 2 - 3, "Page")
+
+    # Rows
+    row_h = 9 * mm
+    link_rects = []
+    y = header_y - row_h
+    for i, (num, title, pageno) in enumerate(toc_rows):
+        # alt row tint
+        if i % 2 == 1:
+            c.setFillColor(PRIMARY_TINT)
+            c.rect(margin_l, y, width, row_h, fill=1, stroke=0)
+        # bottom border
+        c.setStrokeColor(SLATE_200)
+        c.setLineWidth(0.3)
+        c.line(margin_l, y, margin_l + width, y)
+        # contents
+        c.setFillColor(PRIMARY)
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(margin_l + 4 * mm, y + row_h / 2 - 3, f"{num:02d}")
+        c.setFillColor(SLATE_700)
+        c.setFont("Helvetica", 11)
+        c.drawString(margin_l + 18 * mm, y + row_h / 2 - 3, title)
+        c.setFillColor(PRIMARY)
+        c.setFont("Helvetica-Bold", 11)
+        c.drawRightString(margin_l + width - 4 * mm, y + row_h / 2 - 3, str(pageno))
+        # Save link rect (full-row clickable area)
+        link_rects.append((num, (margin_l, y, margin_l + width, y + row_h)))
+        y -= row_h
+
+    # subtle hint
+    c.setFillColor(SLATE_500)
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(margin_l, y - 4 * mm, "Click any row to jump to that section.")
+    c.showPage()
+    c.save()
+    return buf.getvalue(), link_rects
 
 
 def _pc(b: Optional[bytes]) -> int:
@@ -321,14 +347,34 @@ def _pc(b: Optional[bytes]) -> int:
         return 0
 
 
-def build_section_cover(section_no: int, section_title: str) -> bytes:
-    """Single-page section cover sheet."""
+def build_section_cover(section_no: int, section_title: str, logo_right_bytes: Optional[bytes] = None) -> bytes:
+    """Single-page section cover sheet. Whitewater (right) logo optionally placed top-right."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     # vertical accent bar on left — 2x thicker (16mm), brand cyan accent
     bar_w = 16 * mm
     c.setFillColor(ACCENT)
     c.rect(0, 0, bar_w, PAGE_H, fill=1, stroke=0)
+
+    # Whitewater logo top-right (if provided)
+    if logo_right_bytes:
+        try:
+            from reportlab.lib.utils import ImageReader
+            img = ImageReader(io.BytesIO(logo_right_bytes))
+            iw, ih = img.getSize()
+            box_w, box_h = 45 * mm, 22 * mm
+            ratio = min(box_w / iw, box_h / ih)
+            dw, dh = iw * ratio, ih * ratio
+            c.drawImage(
+                img,
+                PAGE_W - 18 * mm - dw,
+                PAGE_H - 18 * mm - dh,
+                width=dw, height=dh,
+                mask='auto',
+            )
+        except Exception as e:
+            logger.warning(f"Section cover logo failed: {e}")
+
     # Section number tag — primary brand blue
     c.setFillColor(PRIMARY)
     c.setFont("Helvetica-Bold", 11)
@@ -344,6 +390,44 @@ def build_section_cover(section_no: int, section_title: str) -> bytes:
     c.setFillColor(SLATE_500)
     c.setFont("Helvetica", 10)
     c.drawString(bar_w + 12 * mm, PAGE_H / 2 - 4 * mm, "Refer to subsequent pages for content.")
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def build_subsection_cover(parent_no: int, sub_idx: int, sub_title: str, logo_right_bytes: Optional[bytes] = None) -> bytes:
+    """Smaller cover page used by Datasheet subsections (e.g. multiple equipment)."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    # thinner accent bar
+    bar_w = 8 * mm
+    c.setFillColor(ACCENT)
+    c.rect(0, 0, bar_w, PAGE_H, fill=1, stroke=0)
+    if logo_right_bytes:
+        try:
+            from reportlab.lib.utils import ImageReader
+            img = ImageReader(io.BytesIO(logo_right_bytes))
+            iw, ih = img.getSize()
+            box_w, box_h = 38 * mm, 18 * mm
+            ratio = min(box_w / iw, box_h / ih)
+            dw, dh = iw * ratio, ih * ratio
+            c.drawImage(
+                img,
+                PAGE_W - 18 * mm - dw,
+                PAGE_H - 18 * mm - dh,
+                width=dw, height=dh, mask='auto',
+            )
+        except Exception as e:
+            logger.warning(f"Sub-cover logo failed: {e}")
+    c.setFillColor(PRIMARY)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(bar_w + 12 * mm, PAGE_H / 2 + 24 * mm, f"SECTION {parent_no:02d} · SUB {sub_idx:02d}")
+    c.setFillColor(SLATE_900)
+    c.setFont("Helvetica-Bold", 28)
+    c.drawString(bar_w + 12 * mm, PAGE_H / 2 + 6 * mm, sub_title or "Untitled")
+    c.setStrokeColor(PRIMARY)
+    c.setLineWidth(1.4)
+    c.line(bar_w + 12 * mm, PAGE_H / 2 + 1 * mm, bar_w + 70 * mm, PAGE_H / 2 + 1 * mm)
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -477,13 +561,19 @@ def assemble_pdf(parts: List[tuple], meta: dict, logo_left: Optional[bytes], log
     """Assemble a list of (bytes, overlay_flag) parts into one PDF. Apply per-page-sized header/footer
     overlay only on pages whose source part is marked overlay=True. Pages from parts with overlay=False
     (e.g. uploaded consultant cover, generated section covers, WWG cover) are passed through untouched."""
-    # Flatten pages with their flag
+    # Flatten pages with their flag, robust against encrypted / malformed PDFs
     pages_with_flag = []
     for part_bytes, do_overlay in parts:
         if not part_bytes:
             continue
         try:
             r = PdfReader(io.BytesIO(part_bytes))
+            if getattr(r, "is_encrypted", False):
+                try:
+                    r.decrypt("")
+                except Exception as e:
+                    logger.warning(f"Encrypted PDF chunk skipped: {e}")
+                    continue
             for p in r.pages:
                 pages_with_flag.append((p, do_overlay))
         except Exception as e:
@@ -496,16 +586,24 @@ def assemble_pdf(parts: List[tuple], meta: dict, logo_left: Optional[bytes], log
             try:
                 pw = float(page.mediabox.width)
                 ph = float(page.mediabox.height)
+                if pw <= 0 or ph <= 0:
+                    raise ValueError("non-positive mediabox")
             except Exception:
                 pw, ph = PAGE_W, PAGE_H
-            overlay_buf = io.BytesIO()
-            c = canvas.Canvas(overlay_buf, pagesize=(pw, ph))
-            _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total, page_w=pw, page_h=ph)
-            c.showPage()
-            c.save()
-            overlay_reader = PdfReader(io.BytesIO(overlay_buf.getvalue()))
-            page.merge_page(overlay_reader.pages[0])
-        writer.add_page(page)
+            try:
+                overlay_buf = io.BytesIO()
+                c = canvas.Canvas(overlay_buf, pagesize=(pw, ph))
+                _draw_header_footer(c, meta, logo_left, logo_right, page_num=i, total_pages=total, page_w=pw, page_h=ph)
+                c.showPage()
+                c.save()
+                overlay_reader = PdfReader(io.BytesIO(overlay_buf.getvalue()))
+                page.merge_page(overlay_reader.pages[0])
+            except Exception as e:
+                logger.warning(f"Overlay failed on page {i}, passing through: {e}")
+        try:
+            writer.add_page(page)
+        except Exception as e:
+            logger.warning(f"Failed to add page {i}: {e}")
 
     out = io.BytesIO()
     writer.write(out)
@@ -583,6 +681,7 @@ async def generate_submittal(
     drawings_pdf: Optional[UploadFile] = File(None),
     certifications_pdf: Optional[UploadFile] = File(None),
     datasheets_image: Optional[UploadFile] = File(None),
+    datasheet_subs: List[UploadFile] = File(default_factory=list),
 ):
     try:
         data = json.loads(payload)
@@ -614,6 +713,15 @@ async def generate_submittal(
     certs_bytes = await _read(certifications_pdf)
     datasheets_image_raw = await _read(datasheets_image)
 
+    # Subsection PDFs (multiple datasheet equipments)
+    sub_pdf_bytes_list: List[Optional[bytes]] = []
+    for uf in (datasheet_subs or []):
+        try:
+            sub_pdf_bytes_list.append(await uf.read())
+        except Exception as e:
+            logger.warning(f"Failed reading datasheet sub: {e}")
+            sub_pdf_bytes_list.append(None)
+
     logo_left_norm = _safe_image_bytes(ll_raw) if ll_raw else None
     logo_right_norm = _safe_image_bytes(lr_raw) if lr_raw else None
     # WWG background image is rendered with a soft watercolour effect
@@ -622,6 +730,7 @@ async def generate_submittal(
 
     sections = data.get("sections") or {}
     revision_history = data.get("revision_history") or []
+    datasheet_subsections = data.get("datasheet_subsections") or []
     s1_text = (sections.get("s1_introduction") or {}).get("text", "")
     s2 = sections.get("s2_comment_tracker") or {}
     s2_text = s2.get("text", "")
@@ -669,9 +778,12 @@ async def generate_submittal(
     ]
 
     toc_rows = []
+    # Track 0-based final page index of each section cover (computed after all parts assembled)
+    section_cover_indices = {}  # section_no -> 0-based page index in final document
     for num, title, text, rows, is_comments, attachment in section_specs:
-        cover = build_section_cover(num, title)
+        cover = build_section_cover(num, title, logo_right_bytes=logo_right_norm)
         toc_rows.append((num, title, current_page))
+        section_cover_indices[num] = current_page - 1  # 0-based for pypdf
         parts.append((cover, False))  # section cover — no header/footer
         current_page += _pc(cover)
         body = None
@@ -702,17 +814,57 @@ async def generate_submittal(
             # Uploaded attachment PDFs — DO NOT add header/footer
             parts.append((attachment, False))
             current_page += _pc(attachment)
+        # After Section 6's main content, render any datasheet subsections (multiple equipments)
+        if num == 6 and datasheet_subsections:
+            for i, sub in enumerate(datasheet_subsections):
+                sub_title = (sub.get("title") or f"Equipment {i + 1}").strip() or f"Equipment {i + 1}"
+                sub_info = (sub.get("info") or "").strip()
+                sub_cover = build_subsection_cover(6, i + 1, sub_title, logo_right_bytes=logo_right_norm)
+                parts.append((sub_cover, False))
+                current_page += _pc(sub_cover)
+                if sub_info:
+                    sub_body = build_text_section(6, sub_title, sub_info)
+                    parts.append((sub_body, True))
+                    current_page += _pc(sub_body)
+                sub_pdf = sub_pdf_bytes_list[i] if i < len(sub_pdf_bytes_list) else None
+                if sub_pdf:
+                    parts.append((sub_pdf, False))
+                    current_page += _pc(sub_pdf)
 
-    # Build TOC and insert (recompute if it grew beyond 1 page)
-    toc_pdf = build_toc_page(toc_rows)
+    # Build TOC (returns bytes + clickable rects) and insert
+    toc_pdf, toc_link_rects = build_toc_page(toc_rows)
     actual_toc_pages = _pc(toc_pdf)
     if actual_toc_pages != toc_pages_assumed:
         delta = actual_toc_pages - toc_pages_assumed
         toc_rows = [(n, t, p + delta) for (n, t, p) in toc_rows]
-        toc_pdf = build_toc_page(toc_rows)
+        section_cover_indices = {n: (idx + delta) for n, idx in section_cover_indices.items()}
+        toc_pdf, toc_link_rects = build_toc_page(toc_rows)
     parts[toc_index] = (toc_pdf, True)
 
+    # Compute the TOC page's 0-based index in the final document
+    toc_page_idx_final = _pc(consultant_bytes) + 1 + 1  # consultant + wwg + revhist = pages before TOC
+
     final_pdf = assemble_pdf(parts, meta, logo_left_norm, logo_right_norm)
+
+    # Add internal Link annotations from each TOC row to the matching section cover
+    try:
+        reader = PdfReader(io.BytesIO(final_pdf))
+        writer = PdfWriter(clone_from=reader)
+        for section_no, rect in toc_link_rects:
+            target = section_cover_indices.get(section_no)
+            if target is None:
+                continue
+            link = Link(
+                rect=rect,
+                target_page_index=target,
+                fit=Fit(fit_type="/Fit"),
+            )
+            writer.add_annotation(page_number=toc_page_idx_final, annotation=link)
+        out = io.BytesIO()
+        writer.write(out)
+        final_pdf = out.getvalue()
+    except Exception as e:
+        logger.warning(f"TOC link annotation pass failed: {e}")
 
     filename_base = (meta["ref_number"] or meta["submittal_title"] or "Technical-Submittal").strip()
     filename_safe = "".join(ch if ch.isalnum() or ch in ("-", "_") else "-" for ch in filename_base)[:80] or "Technical-Submittal"
